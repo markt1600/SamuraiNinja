@@ -1,0 +1,116 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+(async () => {
+  // The real posed Three.js rig and duel logic, with rendering/audio sinks.
+  const THREE = await import('data:text/javascript;base64,' + fs.readFileSync('vendor/three.module.js').toString('base64'));
+  const noop = () => {};
+  const gfx = new Proxy({ look: {}, RING: 9 }, { get: (o, k) => o[k] ?? noop });
+  const material = () => new THREE.MeshBasicMaterial();
+  const env = vm.createContext({ THREE, G: gfx, sfx: gfx, setTimeout: noop,
+    flat: material, toon: material, toonTex: material, canvasTex: noop, scene: new THREE.Scene(),
+    Trail: class { push() {} }, footprint: noop, puff: noop, BLOOD: 0, FX: 1, wind: { x: 0, z: 0, gust: 0 },
+    Vector3: THREE.Vector3 });
+  function load(name, exports) {
+    const code = fs.readFileSync('src/' + name + '.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+    Object.assign(env, vm.runInContext('(()=>{'+code+'\nreturn {' + exports + '}})()', env, { filename: name }));
+  }
+  load('figure', 'Figure,POSE');
+  load('contact', 'sample,contact,injury,Condition');
+  load('duel', 'Duel,Fighter,AI');
+  const { Fighter, Duel, Condition, contact, injury } = env;
+  const still = { mx: 0, mz: 0 };
+  function bout(distance, dir, defend = () => still, build = [1, 1]) {
+    const a = new Fighter({ look: {} }, true), b = new Fighter({ look: { build } }, false);
+    a.reset(0, 0, 0); b.reset(0, distance, Math.PI); a.fig.breath = b.fig.breath = 0;
+    const events = [], duel = new Duel(a, [b], [{ think: () => defend(duel.time) }], e => events.push(e));
+    const step = input => duel.step(1 / 60, { ...still, ...input });
+    for (let i = 0; i < 20; i++) step();
+    step(dir === 'thrust' ? { thrust: true } : { stance: dir === 'low' ? 'left' : dir, attack: true, low: dir === 'low' });
+    for (let i = 0; i < 62; i++) step();
+    return { a, b, events, duel, step };
+  }
+  for (const dir of ['high', 'left', 'right', 'low', 'thrust']) {
+    const close = bout(1.9, dir);
+    assert.equal(close.b.wounds, 1, dir);
+    assert.ok(bout(3.3, dir).events.includes('whiff'));
+    if (dir === 'low') assert.ok(close.b.condition.mobility < .8);
+    if (dir === 'high') assert.ok(close.b.condition.grip < .8);
+    if (dir === 'left') {
+      assert.ok(close.b.fig.openAbdomen);
+      const fig = close.b.fig, snapshot = fig.snapshot();
+      fig.restore({ ...snapshot, cuts: 0 }, snapshot, 0);
+      assert.equal(fig.cuts[0].group.visible, false);
+      fig.restore(snapshot, snapshot, 0);
+      assert.equal(fig.cuts[0].group.visible, true);
+      assert.ok(fig.cuts[0].point.toArray().every(Number.isFinite));
+    }
+  }
+  const direct = bout(3.3, 'high');
+  direct.a.atk = { thrust: true, dir: 'high' };
+  direct.duel.resolve(direct.a, direct.b, { speed: 12, part: 'chest', zone: 2,
+    point: direct.b.fig.chest.clone().add(new THREE.Vector3(0,0,-.14)), direction: new THREE.Vector3(0,0,1) });
+  assert.ok(direct.duel.over?.loser === direct.b);
+  assert.ok(!direct.b.fig.headless);
+  console.log('PASS posed cuts, low strikes, decisive thrust, misses and single-hit enforcement');
+  const block = bout(1.9, 'high', () => ({ ...still, stance: 'high', guard: true }));
+  assert.ok(block.events.includes('block')); assert.equal(block.b.wounds, 0);
+  const parry = bout(1.9, 'high', t => ({ ...still, guard: t > .69 }));
+  assert.ok(parry.events.includes('parry')); assert.equal(parry.b.wounds, 0);
+  const dodge = bout(1.9, 'thrust', t => ({ ...still, mx: t > .52 ? 1 : 0, dodge: t > .52 }));
+  assert.equal(dodge.b.wounds, 0);
+  console.log('PASS holding guard, timed parry and physical sidestep');
+  const v = (x, y, z) => new THREE.Vector3(x, y, z);
+  const blade = y => ({ base: v(0,y,0), tip: v(0,y,1) });
+  const zone = (part,y) => ({ part, center: v(0,y,.6), radius: .05 });
+  const target = { zones: [zone('neck',0), zone('right forearm',.4)] };
+  const sweep = (a,b,t0,t1) => contact(a,b,t0,t1,.05,{dir:'high'},0);
+  const hit = sweep(blade(.8),blade(-.3),target,target);
+  assert.equal(hit.part,'right forearm'); assert.ok(hit.t > 0 && hit.t < .5);
+  assert.equal(sweep(blade(-.3),blade(.8),target,target),null);
+  assert.equal(sweep(blade(.8),blade(.7),target,{zones:[zone('neck',-.1),zone('right forearm',.3)]}),null);
+  const rotate = { base: v(0,0,0), tip: v(0,-.5,1) };
+  const speedAt = z => {
+    const t = { zones: [{ part: 'arm', center: v(0,-.08,z), radius: .04 }] };
+    return sweep(blade(0),rotate,t,t).speed;
+  };
+  assert.ok(speedAt(.85) > 2 * speedAt(.25));
+  console.log('PASS swept interception, retreat, back edge and velocity along the blade');
+  const condition = new Condition();
+  for (let i = 0; i < 4; i++) condition.add(injury({ part: 'left arm', speed: 3 }, false));
+  assert.equal(condition.incapacitated, false);
+  condition.add(injury({ part: 'abdomen', speed: 15 }, false));
+  assert.equal(condition.incapacitated, false);
+  for (let i = 0; i < 3600; i++) condition.tick(1/60);
+  assert.ok(condition.incapacitated);
+  const treated = new Condition(condition.treated());
+  assert.equal(treated.rate, 0); assert.equal(treated.wounds.length, 4);
+  assert.ok(treated.strength < 1 && treated.blood === 1);
+  console.log('PASS superficial wounds, delayed collapse, treatment and persistent impairment');
+  // Two opponents in the final duel. One falls, the other stays active,
+  // and the survivor can still surrender from blood loss.
+  const make = player => new Fighter({ look: {} }, player);
+  const player = make(true), first = make(false), second = make(false);
+  player.reset(0,0,0); first.reset(0,1.9,Math.PI); second.reset(2,2,Math.PI);
+  const pair = new Duel(player,[first,second],[{think:()=>still},{think:()=>still}]);
+  pair.step(1/60,still);
+  player.atk = { thrust:true, dir:'high' };
+  pair.resolve(player, first, {speed:12, part:'chest', zone:2, point:first.fig.chest.clone().add(v(0,0,-.14)),direction:v(0,0,1)});
+  assert.equal(pair.over,null);
+  second.condition.add(injury({part:'abdomen',speed:14},false));
+  second.condition.blood=.6501;
+  for (let i=0;i<60;i++) pair.step(1/60,still);
+  assert.ok(pair.b === second && pair.awaiting && second.fig.swordGone);
+  pair.spare(player); assert.ok(pair.over.victor === player);
+  console.log('PASS two opponents, retargeting, delayed incapacitation, dropped sword and mercy');
+
+  // Let the actual opponent close distance and finish a passive player.
+  const passive = make(true), opponent = make(false);
+  passive.reset(0,2.3,Math.PI); opponent.reset(0,-2.3,0);
+  const ai = new env.AI({react:.3,block:0,parry:0,dodge:0,aggr:.8,mix:0,feint:0,thrust:1,track:0,punish:0});
+  const fight = new Duel(passive,[opponent],[ai]);
+  for (let i=0;i<1800 && !fight.over;i++) fight.step(1/60,still);
+  assert.ok(fight.over?.victor === opponent);
+  assert.ok(passive.wounds && passive.pos.toArray().every(Number.isFinite));
+  console.log('PASS live opponent approach, attack and end of duel');
+})().catch(e => { console.error(e); process.exitCode = 1; });

@@ -1,7 +1,8 @@
 /* ZAN — the game: ladder, duel flow, camera, HUD. */
 import * as THREE from 'three';
 import * as G from 'zan/gfx';
-import { Fighter, Duel, AI, MIRROR, MAX_WOUNDS, T } from 'zan/duel';
+import { Fighter, Duel, AI, MIRROR, T } from 'zan/duel';
+import { Condition } from './contact.js?v=v79';
 import * as Input from 'zan/input';
 import { sfx } from 'zan/audio';
 import * as Replay from 'zan/replay';
@@ -43,13 +44,13 @@ function newEnemy(i, alone) {
   foes = defs.map(d => new Fighter(d, false)); enemy = foes[0]; ai = new AI(defs[0].ai);
   return defs.map((d, k) => k ? new AI(d.ai) : ai);
 }
-function startLadder() { game.stage = 0; player.wounds = 0; G.clearGround(); startDuel(); }
-function startDuel() {
-  const keep = player ? player.wounds : 0;
+function startLadder() { game.stage = 0; G.clearGround(); startDuel(); }
+function startDuel(keep = []) {
   if (player) player.fig.dispose();
-  player = new Fighter(PLAYER, true); player.wounds = keep;
+  player = new Fighter(PLAYER, true);
   const ais = newEnemy(game.stage);
   player.reset(0, 2.3, Math.PI); foes.forEach((f, k) => f.reset(foes.length > 1 ? (k ? 1.7 : -1.7) : 0, -2.3, 0));
+  player.condition = new Condition(keep);
   duel = new Duel(player, foes, ais, onEvent);
   game.state = 'intro'; game.t = 0; game.finish = game.mercy = false; game.bowed = false; Replay.reset(); show('replay', false); G.look.kill = 0; G.look.dim = 0; G.clearGround();
   const d = LADDER[game.stage];
@@ -67,7 +68,7 @@ function onEvent(type, who, extra) {
   else if (type === 'clinch') { const me = who === player; say(({ throw: me ? 'Thrown down' : 'You are thrown', pommel: me ? 'Pommel strike' : 'Struck by the pommel', kick: me ? 'Kick' : 'Kicked back', shove: me ? 'Shoved off' : 'Shoved back' })[extra], me ? 'good' : 'bad'); }
   else if (type === 'down') { say(who.name + ' falls', 'good', 1.6); const sl = $('slash'); sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); }
   else if (type === 'broken') say(mine ? 'Your guard is broken' : 'Guard broken — strike now', mine ? 'bad' : 'good', 1.6);
-  else if (type === 'wound') say(mine ? 'You are cut' : 'A clean cut', mine ? 'bad' : 'good');
+  else if (type === 'wound') say(who.name + ' · ' + who.lastWound.label, mine ? 'bad' : 'good');
   else if (type === 'evade') say(mine ? 'Slipped' : 'Evaded');
   else if (type === 'yield') say(mine ? 'You fall to your knees' : who.name + ' yields', mine ? 'bad' : 'good', 2);
   else if (type === 'over') {
@@ -83,7 +84,7 @@ function verdict() {
   $('v-title').textContent = game.won ? (last ? 'The shrine is yours' : mercy ? 'Mercy' : 'Victory') : 'Death';
   $('v-sub').textContent = game.won
     ? (last ? 'Five duels. No one is left to stand against you.' : mercy ? LADDER[game.stage].name + ' lives, and will remember.' : LADDER[game.stage].name + ' lies in the snow.') +
-      (player.wounds ? ' You carry ' + player.wounds + (player.wounds > 1 ? ' wounds' : ' wound') + ' — one will close before the next duel.' : '')
+      (player.wounds ? ' You carry ' + player.wounds + (player.wounds > 1 ? ' wounds' : ' wound') + ' — the lightest heals and the rest are dressed.' : '')
     : 'Cut down by ' + duel.over.victor.name + ' in duel ' + ROMAN[game.stage] + '.';
   $('v-go').textContent = game.won ? (last ? 'Begin again' : 'Next duel') : 'Begin again';
   $('v-retry').style.display = game.won ? 'none' : '';
@@ -93,8 +94,8 @@ function proceed(retry) {
   sfx.boot();
   if (game.state === 'menu') return startLadder();
   if (game.state !== 'verdict') return;
-  if (game.won && game.stage < LADDER.length - 1) { game.stage++; player.wounds = Math.max(0, player.wounds - 1); startDuel(); }
-  else if (!game.won && retry) { player.wounds = game.woundsIn || 0; startDuel(); }
+  if (game.won && game.stage < LADDER.length - 1) { game.stage++; startDuel(player.condition.treated()); }
+  else if (!game.won && retry) { startDuel(game.woundsIn); }
   else startLadder();
 }
 $('m-go').onclick = () => proceed(); $('v-go').onclick = () => proceed(); $('v-retry').onclick = () => proceed(true);
@@ -124,7 +125,21 @@ let dizzyT = 0;
 function show(id, on) { $(id).classList.toggle('on', !!on); }
 let sayT = 0;
 function say(text, cls = '', hold = 1.1) { const m = $('msg'); m.textContent = text; m.className = 'on ' + cls; sayT = hold; }
-function pips(el, n) { let h = ''; for (let i = 0; i < MAX_WOUNDS; i++) h += `<i class="${i < n ? 'cut' : ''}"></i>`; if (el._h !== h) { el.innerHTML = h; el._h = h; } }
+function condition(el, f) {
+  const c = f.condition, parts = [];
+  if (!f.alive) parts.push('Fallen');
+  else if (f.state === 'kneel') parts.push('Unable to fight');
+  else {
+    if (c.arm > .15) parts.push('Weak grip');
+    if (c.leg > .15) parts.push('Limping');
+    if (c.core > .2) parts.push('Winded');
+    if (c.rate > 0) parts.push(c.rate > 20 ? 'Heavy bleeding' : 'Bleeding');
+    if (c.blood < .8) parts.push('Fading');
+    if (!parts.length && f.wounds) parts.push('Bandaged');
+  }
+  const text = parts.join(' · ');
+  if (el.textContent !== text) el.textContent = text;
+}
 function ring(el, f, foe, mirror) {
   _p.copy(f.fig.chest); _p.project(camera);
   const vis = _p.z < 1 && f.alive && f.state !== 'kneel' && (game.state === 'fight' || game.state === 'intro');
@@ -132,7 +147,8 @@ function ring(el, f, foe, mirror) {
   const d = camera.position.distanceTo(f.fig.chest), ppm = innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360) * d);
   const s = (mirror ? .52 : .44) * ppm / 70.8;
   el.style.transform = `translate(${(_p.x * .5 + .5) * innerWidth}px,${(-_p.y * .5 + .5) * innerHeight}px) translate(-50%,-50%) scale(${s})`;
-  const st = mirror ? MIRROR[f.stance] : f.stance, w = f.state === 'windup' && f.atk ? f.atk : null;
+  const line = f.state === 'windup' && f.atk ? f.atk.dir : f.stance;
+  const st = mirror ? MIRROR[line] : line, w = f.state === 'windup' && f.atk ? f.atk : null;
   const now = w && f.dur - f.t < T.parry;
   let cls = 'ring ' + st + (f.guard ? ' guard' : '') + (w ? (w.thrust ? ' thrust' : ' atk') : '') + (now ? ' now' : '') + (f.state === 'broken' ? ' broken' : '') + (mirror ? ' foe' : '');
   if (el._c !== cls) { el.className = cls; el._c = cls; }
@@ -141,7 +157,7 @@ function hud() {
   const nm = enemy.def.name + ' ' + enemy.def.title, en = $('e-name'); if (en.textContent !== nm) en.textContent = nm;
   $('p-post').style.width = player.posture + '%'; $('e-post').style.width = enemy.posture + '%';
   $('p-post').classList.toggle('hot', player.posture > 70); $('e-post').classList.toggle('hot', enemy.posture > 70);
-  pips($('p-pips'), player.wounds); pips($('e-pips'), enemy.wounds);
+  condition($('p-pips'), player); condition($('e-pips'), enemy);
   ring($('ring-p'), player, enemy, false); ring($('ring-e'), foes[0], player, true);
   if (foes[1]) ring($('ring-e2'), foes[1], player, true); else $('ring-e2').style.display = 'none';
   $('ring-e').classList.toggle('dim', foes.length > 1 && enemy !== foes[0]); $('ring-e2').classList.toggle('dim', enemy !== foes[1]);
@@ -168,7 +184,12 @@ function cam(dt) {
       _p.copy(_m).addScaledVector(_r, 5.4 - k * 1.2).addScaledVector(_f, duel.over.loser === enemy ? -.6 : .6); _p.y = 1.15 + k * .5;
       _l.copy(_m).lerp(v, .35); _l.y = .95; fov = 36;
     } else {
-      _p.copy(player.pos).addScaledVector(_f, -(3.3 + dist * .3)).addScaledVector(_r, 2.1 + dist * .1); _p.y = 2.3 + dist * .06;
+      // Swing out to a three-quarter view at close measure so the leading
+      // fighter does not hide the point of contact.
+      const close = THREE.MathUtils.smoothstep(2.9 - dist, 0, 1.65);
+      _p.copy(player.pos).addScaledVector(_f, -(3.3 + dist * .3) + 2.1 * close)
+        .addScaledVector(_r, 2.1 + dist * .1 + 1.26 * close);
+      _p.y = 2.3 + dist * .06 - .55 * close;
       _l.copy(player.pos).addScaledVector(_f, dist * .72).addScaledVector(_r, .1); _l.y = 1.05;
     }
   }
@@ -184,7 +205,7 @@ function pressure() {
   if (!duel || game.state !== 'fight') return .3;
   const f = duel.all, busy = f.some(x => x.state === 'windup' || x.state === 'strike' || x.state === 'bind') ? .15 : 0;
   if (f.some(x => x.state === 'broken' || x.state === 'kneel')) return 1;
-  return .25 + Math.max(...f.map(x => x.posture)) / 100 * .45 + Math.max(player.wounds, ...foes.map(x => x.wounds)) * .12 + busy;
+  return .25 + Math.max(...f.map(x => x.posture)) / 100 * .45 + Math.max(...f.map(x => x.condition.trauma)) * .28 + busy;
 }
 function update(dt, forced) {
   game.time += dt; game.t += dt; sfx.tick(pressure());
@@ -196,7 +217,7 @@ function update(dt, forced) {
     duel.hold = true; duel.step(dt, IDLE); duel.time = 0; duel.hold = false;
     if (!game.bowed && game.t > .7) { game.bowed = true; for (const f of duel.all) f.fig.go(['rest', .25, 'io'], ['bow', .45, 'io'], ['bow', .3], [f.stance, .55, 'io']); }
     if (game.t > 2.6 || (game.t > .6 && (inp.intent.attack || inp.confirm))) {
-      game.state = 'fight'; show('card', false); Input.state.fighting = true; game.woundsIn = player.wounds; sfx.bell(); sfx.music('duel');
+      game.state = 'fight'; show('card', false); Input.state.fighting = true; game.woundsIn = player.condition.wounds.slice(); sfx.bell(); sfx.music('duel');
       for (const f of [player, enemy]) { f.poseName = ''; }
     }
   } else if (game.state === 'fight') {
@@ -228,10 +249,16 @@ function update(dt, forced) {
   }
 
 }
-let last = performance.now();
+let last = performance.now(), accumulated = 0;
+const step = 1 / 60;
 function frame(ts) {
   const dt = Math.min(.05, Math.max(0, (ts - last) / 1000)); last = ts;
-  if (!game.paused) { update(dt); G.tick(dt, game.time); }
+  if (!game.paused) {
+    accumulated += dt;
+    while (accumulated + 1e-10 >= step) {
+      update(step); G.tick(step, game.time); accumulated -= step;
+    }
+  }
   cam(dt); if (game.portrait) game.portrait(); if (player) hud(); G.render(dt);
   requestAnimationFrame(frame);
 }

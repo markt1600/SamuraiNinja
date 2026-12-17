@@ -24,6 +24,8 @@ export const POSE = {
   leftC: P([.34, 1.34, 0], [.7, .5, -.5], { twist: .8, hy: .88 }),
   leftM: P([.12, 1.24, .46], [.86, .04, .5], { twist: .05, lean: .12, hy: .84, hz: .15 }),
   leftE: P([-.26, 1.1, .4], [-.8, -.2, .56], { twist: -.7, lean: .24, hy: .8, hz: .3 }),
+  lowM: P([.14, 1.03, .45], [.84, -.28, .48], { twist: .09, lean: .24, hy: .76, hz: .17 }),
+  lowE: P([-.28, .96, .46], [-.82, -.34, .52], { twist: -.64, lean: .32, hy: .7, hz: .28 }),
   thrC:  P([-.2, 1.1, -.08], [.06, .04, 1], { twist: -.55, hy: .84, lean: .05 }),
   thrE:  P([-.02, 1.22, .66], [0, .02, 1], { twist: .3, lean: .36, hy: .76, hz: .42 }),
   // blocks: the blade meets the line of the cut
@@ -59,6 +61,7 @@ export const POSE = {
   ripH:  P([-.14, 1.62, .2], [0, 1, 0], { lean: -.14, hy: .92, free: 1 }),
 };
 POSE.right = mir(POSE.left); POSE.rightC = mir(POSE.leftC); POSE.rightM = mir(POSE.leftM); POSE.rightE = mir(POSE.leftE);
+POSE.lowRightM = mir(POSE.lowM); POSE.lowRightE = mir(POSE.lowE);
 POSE.hurtL = mir(POSE.hurtR); POSE.bRight = mir(POSE.bLeft); POSE.pRight = mir(POSE.pLeft);
 
 const clonePose = p => ({ ...p, h: p.h.clone(), d: p.d.clone() });
@@ -96,7 +99,8 @@ const GEO = {
   hair: new THREE.SphereGeometry(.134, 14, 8, 0, Math.PI * 2, 0, Math.PI * .56),
   knot: new THREE.CylinderGeometry(.03, .04, .1, 6), kasa: new THREE.ConeGeometry(.37, .17, 14),
   band: new THREE.CylinderGeometry(.139, .139, .036, 14), foot: new THREE.BoxGeometry(.1, .06, .25).translate(0, 0, .045),
-  blade: (() => { const g = new THREE.BoxGeometry(.012, .78, .046, 1, 6, 1).translate(0, .47, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > .85) { p.setZ(i, .019); p.setX(i, p.getX(i) * .3); } return g; })(),   // drawn to a point at the tip tsuba: new THREE.CylinderGeometry(.046, .046, .012, 10).translate(0, .075, 0),
+  blade: (() => { const g = new THREE.BoxGeometry(.012, .78, .046, 1, 6, 1).translate(0, .47, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > .85) { p.setZ(i, .019); p.setX(i, p.getX(i) * .3); } return g; })(),   // drawn to a point at the tip
+  tsuba: new THREE.CylinderGeometry(.046, .046, .012, 10).translate(0, .075, 0),
   grip: new THREE.CylinderGeometry(.016, .019, .27, 8).translate(0, -.065, 0), saya: new THREE.CylinderGeometry(.022, .017, .8, 8),
   stump: new THREE.CylinderGeometry(.052, .052, .02, 8),
 };
@@ -169,8 +173,7 @@ export class Figure {
       for (const o of [r1, r2]) { o.position.set(0, .3, -.146); o.rotation.y = Math.PI; o.castShadow = false; }
     }
     // wounds are drawn where they were dealt
-    this.cuts = [[-.03, .3, -.62], [.04, .2, .5], [0, .37, -.1]].map(([x, y, rz]) => { const c = add(new THREE.BoxGeometry(.21, .024, .012), flat(BLOOD), this.chestG); c.position.set(x, y, .136 - Math.abs(x) * .3); c.rotation.z = rz; c.visible = false; c.castShadow = false; return c; });
-    this.cutN = 0;
+    this.cuts = [];
     this.headG = new THREE.Group(); this.root.add(this.headG);
     add(GEO.head, skin, this.headG);
     const ink = flat(0x15120f);
@@ -216,8 +219,85 @@ export class Figure {
     if (look.bareArms) { this.noSleeves = true; for (const k of ['uaL', 'faL', 'uaR', 'faR']) { this.m[k].material = skin; this.m[k].scale.x = this.m[k].scale.z = .82; } }
     const [bl, bz] = look.blade || [1, 1]; this.bladeLen = bl; for (const o of this.sword.children) if (o.layers.mask !== 1) o.scale.set(1, bl, bz);
   }
-  dispose() { scene.remove(this.root); scene.remove(this.trail.mesh); scene.remove(this.glint.mesh); for (const o of this.pieces) scene.remove(o.g); if (this.tails) scene.remove(this.tails.mesh); this.sleeves.forEach(c => scene.remove(c.mesh)); scene.remove(this.hakama.mesh); if (this.coat) scene.remove(this.coat.mesh); }
-  setWounds(n) { if (n === this.cutN) return; this.cutN = n; this.cuts.forEach((c, i) => { c.visible = i < n; }); }
+  dispose() {
+    for (const mark of this.cuts) mark.group.traverse(o => {
+      if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); }
+    });
+    scene.remove(this.root); scene.remove(this.trail.mesh); scene.remove(this.glint.mesh); for (const o of this.pieces) scene.remove(o.g); if (this.tails) scene.remove(this.tails.mesh); this.sleeves.forEach(c => scene.remove(c.mesh)); scene.remove(this.hakama.mesh); if (this.coat) scene.remove(this.coat.mesh); }
+  // Store the impact in the struck segment's frame. Cancel the nonuniform
+  // bone scale so the cut follows the skin without stretching with the IK.
+  markWound(hit, wound) {
+    const side = hit.part.startsWith('right') ? 'R' : 'L';
+    const key = hit.part.split(' ').pop();
+    const limb = { arm: 'ua', forearm: 'fa', shin: 'sh', thigh: 'th' }[key];
+    const bone = limb ? this.m[limb + side] : key === 'head' ? this.headG :
+      key === 'neck' ? this.m.neck : this.chestG;
+    const group = new THREE.Group(), at = hit.point.clone();
+    const local = bone.worldToLocal(at);
+    const normal = local.clone();
+    if (limb || key === 'neck') {
+      normal.y = 0;
+      normal.normalize();
+      const radius = { arm: .089, forearm: .102, shin: .185, thigh: .18, neck: .06 }[key];
+      local.copy(normal).multiplyScalar(radius).setY(THREE.MathUtils.clamp(local.y, .07, .93));
+    } else if (key === 'head') {
+      normal.normalize(); local.copy(normal).multiplyScalar(.132);
+    } else {
+      // Elliptical torso, narrower from front to back than shoulder to shoulder.
+      const y = THREE.MathUtils.clamp(local.y, .045, .45);
+      normal.set(local.x / .2, 0, local.z / .13).normalize();
+      local.set(normal.x * .2, y, normal.z * .13);
+      normal.set(normal.x / .2, 0, normal.z / .13).normalize();
+    }
+    group.position.copy(local);
+    group.scale.set(1, 1, 1).divide(bone.scale);
+    const surface = new THREE.Group();
+    surface.quaternion.setFromUnitVectors(V(0, 0, 1), normal);
+    group.add(surface); bone.add(group);
+    const cut = new THREE.Group(); surface.add(cut);
+    const dir = hit.direction.clone().applyQuaternion(surface.getWorldQuaternion(new THREE.Quaternion()).invert());
+    cut.rotation.z = wound.thrust ? -.4 : Math.atan2(dir.y, dir.x);
+    const s = wound.severity, wide = !limb && key !== 'head' && key !== 'neck';
+    const length = (.038 + s * (wide ? .205 : .105)) * (wound.thrust ? .52 : 1);
+    const depth = .007 + .029 * s;
+    const add = (parent, geometry, color) => {
+      const mesh = new THREE.Mesh(geometry, flat(color));
+      parent.add(mesh); return mesh;
+    };
+    // Tapered ink silhouette, open dark centre, wet vermilion rim.
+    for (const [color, width, height, z] of [[0x630d1b,1.18,1.65,0],[0xcd1828,1,1,.006],[0x330b17,.89,.56,.012]]) {
+      const mark = add(cut, new THREE.SphereGeometry(1, 12, 6), color);
+      mark.scale.set(length * width / 2, depth * height, .012); mark.position.z = z;
+    }
+    for (let i = 0; i < Math.ceil(6 * s); i++) {
+      const drop = add(surface, new THREE.SphereGeometry(1, 6, 5), i % 2 ? 0x8d0d1e : 0xb71326);
+      const x = Math.sin(17 * i + 1) * length * .32;
+      drop.position.set(x, -.012 - .009 * i, .009);
+      drop.scale.set(.005, (.015 + .025 * Math.abs(Math.sin(i))) * s, .006);
+    }
+    // A broad, deep abdominal slash can open the body wall. The folded
+    // tissue stays attached to the torso and hangs below the incision.
+    if (key === 'abdomen' && s > .64 && !wound.thrust && !this.openAbdomen) {
+      this.openAbdomen = true;
+      const tissue = new THREE.Group(); surface.add(tissue);
+      tissue.scale.setScalar(.75 + .25 * s);
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * .047, y = -.082 - (i === 1 ? .06 : .012 * i);
+        const curve = new THREE.CatmullRomCurve3([
+          V(x - .036, 0, 0), V(x - .043, -.03, .047), V(x - .019, y, .07),
+          V(x + .025, y + .016, .078), V(x + .017, -.026, .045), V(x + .04, 0, .002)
+        ]);
+        add(tissue, new THREE.TubeGeometry(curve, 24, .017, 8), 0x671424);
+        const fold = add(tissue, new THREE.TubeGeometry(curve, 24, .013, 8), i === 1 ? 0xcc4852 : 0xa83446);
+        fold.position.z = .006;
+        const sheen = add(tissue, new THREE.TubeGeometry(curve, 24, .0026, 5), 0xf48e85);
+        sheen.position.set(0, .004, .018);
+      }
+    }
+    const mark = { group, point: group.getWorldPosition(V()) };
+    this.cuts.push(mark);
+    return mark.point;
+  }
   setBloody(on) { this.bloody = on; this.bladeMat.uniforms.uBlood.value = on ? 1 : 0; }
 
   /** queue pose keys: [name|pose, seconds, ease] ...; replaces whatever was playing */
@@ -234,10 +314,12 @@ export class Figure {
 
   update(dt, replay) {
     // pose track
-    if (!replay && this.keys.length) {
-      const k = this.keys[0]; this.kt += dt;
+    // Carry overshoot across pose keys so a fast swing never pauses for a frame.
+    if (!replay && this.keys.length) this.kt += dt;
+    while (!replay && this.keys.length) {
+      const k = this.keys[0];
       const t = Math.min(1, this.kt / k.d); blend(this.pose, this.from, k.p, k.e(t));
-      if (t >= 1) { this.from = clonePose(k.p); this.keys.shift(); this.kt = 0; }
+      if (t >= 1) { this.from = clonePose(k.p); this.keys.shift(); this.kt -= k.d; } else break;
     }
     const p = this.pose, R = this.root;
     R.position.copy(this.pos); R.rotation.y = this.yaw;
@@ -248,10 +330,11 @@ export class Figure {
     const sp = this.vel.length();
     for (let i = 0; i < 2 && !replay; i++) {
       const f = this.feet[i], o = this.feet[1 - i];
-      this.homeOf(f, _a).addScaledVector(this.vel, .13);
+      const limp = Math.min(1, (i ? this.rightLeg : this.leftLeg) || 0);
+      this.homeOf(f, _a).addScaledVector(this.vel, .13 - limp * .09);
       if (f.t >= 0) {
-        f.t += dt / (sp > 3.4 ? .11 : .17); f.to.copy(_a);
-        const t = Math.min(1, f.t); f.p.lerpVectors(f.from, f.to, t * t * (3 - 2 * t)); f.p.y = Math.sin(t * Math.PI) * .09;
+        f.t += dt / ((sp > 3.4 ? .11 : .17) + limp * .07); f.to.copy(_a);
+        const t = Math.min(1, f.t); f.p.lerpVectors(f.from, f.to, t * t * (3 - 2 * t)); f.p.y = Math.sin(t * Math.PI) * (.09 - .065 * limp);
         if (t >= 1) { f.t = -1; f.p.y = 0; if (!p.limp) { footprint(f.p.x, f.p.z, this.yaw); if (sp > .5) puff(f.p, sp > 3.4 ? 5 : 2, .35 + Math.min(1, sp * .22)); } this.onStep && this.onStep(sp); }
       } else if (p.limp < .5) {
         const d = _b.subVectors(_a, f.p).setY(0).length();
@@ -319,6 +402,7 @@ export class Figure {
 
     // world-space handles for the rules and the effects
     R.updateMatrixWorld(true);
+    for (const mark of this.cuts) mark.point.setFromMatrixPosition(mark.group.matrixWorld);
     this.base.copy(grip).addScaledVector(p.d, .1).applyMatrix4(R.matrixWorld);
     this.tip.copy(grip).addScaledVector(p.d, .1 + .76 * this.bladeLen).applyMatrix4(R.matrixWorld);
     this.chest.set(0, .34, 0).applyQuaternion(qC).add(hip).applyMatrix4(R.matrixWorld);
@@ -353,7 +437,7 @@ export class Figure {
   /** everything needed to draw this figure again later */
   snapshot() {
     return { x: this.pos.x, z: this.pos.z, yaw: this.yaw, vx: this.vel.x, vz: this.vel.z, pose: clonePose(this.pose), f0: this.feet[0].p.clone(), f1: this.feet[1].p.clone(),
-      striking: this.striking, headless: this.headless, armOff: [...this.armOff], swordGone: this.swordGone, swordVis: this.sword.visible,
+      cuts: this.cuts.length, bloody: this.bloody, striking: this.striking, headless: this.headless, armOff: [...this.armOff], swordGone: this.swordGone, swordVis: this.sword.visible,
       pieces: this.pieces.map(o => ({ p: o.g.position.clone(), q: o.g.quaternion.clone() })) };
   }
   /** pose the figure between two snapshots (replay) */
@@ -362,6 +446,8 @@ export class Figure {
     let d = B.yaw - A.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw = A.yaw + d * k;
     blend(this.pose, A.pose, B.pose, k); this.keys.length = 0;
     this.feet[0].p.lerpVectors(A.f0, B.f0, k); this.feet[1].p.lerpVectors(A.f1, B.f1, k);
+    this.cuts.forEach((mark, i) => { mark.group.visible = i < A.cuts; });
+    this.setBloody(A.bloody);
     this.striking = A.striking; this.sword.visible = A.swordVis; const M = this.m;
     if (this.headless !== A.headless) { this.headless = A.headless; M.stump.visible = A.headless; (A.headless ? scene : this.root).add(this.headG); }
     if (this.swordGone !== A.swordGone) { this.swordGone = A.swordGone; (A.swordGone ? scene : this.root).add(this.sword); }

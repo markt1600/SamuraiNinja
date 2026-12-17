@@ -21,16 +21,16 @@ button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5p
 button.ghost:hover{background:var(--ink);color:var(--paper)}
 
 /* HUD */
-#hud .side{position:absolute;top:max(14px,env(safe-area-inset-top));width:min(36vw,400px)}
+#hud .side{position:absolute;top:max(14px,env(safe-area-inset-top));width:min(34vw,330px);padding:8px 12px;background:rgba(239,233,218,.88);box-shadow:0 2px 0 #15120f66}
 #hud .l{left:max(18px,env(safe-area-inset-left))}#hud .r{right:max(18px,env(safe-area-inset-right));text-align:right}
 .nm{font-size:1rem;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px;text-shadow:0 0 6px var(--paper)}
 .bar{height:11px;background:rgba(21,18,15,.16);position:relative;overflow:hidden;clip-path:polygon(0 30%,3% 6%,22% 0,60% 12%,97% 2%,100% 45%,98% 92%,70% 100%,35% 88%,4% 100%)}
 .bar b{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--ink);transition:width .12s}
 .r .bar b{left:auto;right:0}.bar b.hot{background:var(--red)}
 .lbl{font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;color:var(--soft);margin-top:3px}
-.pips{margin-top:6px}.pips i{display:inline-block;width:13px;height:13px;border-radius:50%;margin:0 3px;box-shadow:inset 0 0 0 1.5px var(--ink)}
-.pips i.cut{background:var(--red);box-shadow:none}
-#msg{position:fixed;left:0;right:0;top:19%;text-align:center;font-size:clamp(1.3rem,3.4vw,2.3rem);letter-spacing:.3em;text-transform:uppercase;
+.pips{margin-top:6px;font-weight:600;font-size:clamp(.74rem,1.2vw,.94rem);color:#81151d;text-shadow:0 0 5px var(--paper)}
+
+#msg{position:fixed;left:0;right:0;top:max(16%,102px);text-align:center;font-size:clamp(.88rem,2vw,1.46rem);letter-spacing:.16em;text-transform:uppercase;
   opacity:0;transition:opacity .3s;pointer-events:none;padding:.25em 0 .25em .3em;
   background:linear-gradient(90deg,rgba(233,226,210,0) 12%,rgba(233,226,210,.82) 35%,rgba(233,226,210,.82) 65%,rgba(233,226,210,0) 88%)}
 #msg.on{opacity:1;transition:none}#msg.bad{color:var(--red)}
@@ -55,7 +55,7 @@ button.ghost:hover{background:var(--ink);color:var(--paper)}
 .ring.foe.now svg{filter:drop-shadow(0 0 3px var(--red)) drop-shadow(0 0 3px var(--red))}
 .ring.foe.now.thrust circle{fill:#fff}
 .ring.broken path{stroke:var(--red);stroke-dasharray:4 9;stroke-width:6}
-#ring-p{opacity:.85}.ring.dim{opacity:.55}
+#ring-p{opacity:.46}.ring.foe:not(.atk):not(.guard):not(.thrust){opacity:.6}.ring.dim{opacity:.55}
 
 /* the cut, across the whole page */
 #slash{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
@@ -136,8 +136,8 @@ html:not(.touch) .touch-only{display:none!important}
 <div id="hud" class="layer">
   <div class="side l"><div class="nm">You</div><div class="bar"><b id="p-post"></b></div><div class="lbl">posture</div><div class="pips" id="p-pips"></div></div>
   <div class="side r"><div class="nm" id="e-name"></div><div class="bar"><b id="e-post"></b></div><div class="lbl">posture</div><div class="pips" id="e-pips"></div></div>
-  <div id="hint"><span class="desk-only">click — cut (with A or D: from that side) · double click — thrust · right click — guard, tap to parry · space — dodge</span>
-    <span class="touch-only">tap red pad — cut, the way you are moving · double tap — thrust · guard — block that side</span></div>
+  <div id="hint"><span class="desk-only">click — cut · A/D — side cut · S + click — low cut · double click — thrust · right click — guard, tap to parry · space — dodge</span>
+    <span class="touch-only">tap to cut · pull back and tap to cut low · double tap to thrust · guard — block that side</span></div>
 </div>
 <div class="ring" id="ring-p" style="display:none"><svg viewBox="-60 -60 120 120"><path class="a-high" d="M-30 -39 A50 50 0 0 1 30 -39"/><path class="a-left" d="M-44 -22 A50 50 0 0 0 -44 22"/><path class="a-right" d="M44 -22 A50 50 0 0 1 44 22"/><circle r="11"/></svg></div>
 <div class="ring" id="ring-e" style="display:none"><svg viewBox="-60 -60 120 120"><path class="a-high" d="M-30 -39 A50 50 0 0 1 30 -39"/><path class="a-left" d="M-44 -22 A50 50 0 0 0 -44 22"/><path class="a-right" d="M44 -22 A50 50 0 0 1 44 22"/><circle r="11"/></svg></div>
@@ -163,8 +163,8 @@ html:not(.touch) .touch-only{display:none!important}
   <div class="kanji">斬</div>
   <h1>ZAN<small>one cut decides</small></h1>
   <div class="how desk-only">
-    <b>Left click</b><span>cut high · moving left (A) cuts from the left · moving right (D) from the right</span>
-    <b>Double click</b><span>thrust — pierces a lazy guard, punishes a miss</span>
+    <b>Left click</b><span>cut high · A or D cuts from that side · hold S to cut low</span>
+    <b>Double click</b><span>thrust — drive the point forward to punish a miss</span>
     <b>Right click</b><span>guard — high, or the side you are moving to · tap just before impact to parry</span>
     <b>W A S D · Space</b><span>step · dodge · walk into a bind to shove, kick or throw</span>
   </div>
@@ -174,9 +174,9 @@ html:not(.touch) .touch-only{display:none!important}
     <b>Guard</b><span>hold to block high, or the side you are moving to · press just before impact to parry</span>
     <b>Dodge</b><span>slip away from the blade</span>
   </div>
-  <p class="rules">Match your guard to the side the cut comes from. A parry opens your opponent; a clean cut wounds; three wounds and they kneel. Break a guard, then cut — and it is over.</p>
+  <p class="rules">Step into reach and match your guard to the incoming cut. An injured arm weakens your grip. A wounded leg slows your steps. Blood loss can bring you to your knees, and one well-placed strike can end the duel.</p>
   <button id="m-go">Draw</button>
-  <span class="build">Build V78</span><a class="legacy" href="classic.html">classic version</a>
+  <span class="build">Build V79</span><a class="legacy" href="classic.html">classic version</a>
 </div>
 
 <div id="verdict" class="layer">
@@ -187,11 +187,11 @@ html:not(.touch) .touch-only{display:none!important}
 
 <script type="importmap">
 { "imports": {
-  "three": "./vendor/three.module.js?v=v78",
-  "zan/gfx": "./src/gfx.js?v=v78", "zan/figure": "./src/figure.js?v=v78", "zan/duel": "./src/duel.js?v=v78",
-  "zan/input": "./src/input.js?v=v78", "zan/replay": "./src/replay.js?v=v78", "zan/audio": "./src/audio.js?v=v78" } }
+  "three": "./vendor/three.module.js?v=v79",
+  "zan/gfx": "./src/gfx.js?v=v79", "zan/figure": "./src/figure.js?v=v79", "zan/duel": "./src/duel.js?v=v79",
+  "zan/input": "./src/input.js?v=v79", "zan/replay": "./src/replay.js?v=v79", "zan/audio": "./src/audio.js?v=v79" } }
 </script>
 <script>if (matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window) document.documentElement.classList.add('touch');</script>
-<script type="module" src="./src/main.js?v=v78"></script>
+<script type="module" src="./src/main.js?v=v79"></script>
 </body>
 </html>

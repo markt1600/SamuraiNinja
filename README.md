@@ -4,17 +4,40 @@ A samurai duelling game in the browser. Ink-and-paper visuals, directional sword
 
 Static site: open `index.html` through any web server (`python3 -m http.server`). No build step. Three.js r164 is vendored in `vendor/`.
 
+## Contact and injuries (V79)
+
+The default game at `index.html` now checks the moving blade against the posed
+fighters at 60 simulation steps per second. Serve the repository with
+`python -m http.server 8000` and open http://localhost:8000/. The separate
+`classic.html` simulation is unchanged.
+
+Hold **S** and click to cut low. On touch, pull back and tap the attack pad.
+Use **A** or **D** to choose a side. A sidestep must move you clear of the blade.
+Watch the status below each posture bar for impaired grip, limping and bleeding.
+
+A raised arm can intercept a cut. Contact speed, attack direction and the
+struck region determine the result. Repeated shallow wounds, a single critical
+injury and gradual collapse from blood loss have different outcomes. Between
+duels the lightest wound heals, bleeding stops, and remaining impairments ease.
+Retry restores the condition at the start of that duel.
+
+Blood, wound shapes and exposed tissue are stylized. Collision spheres,
+effective masses, blood loss and injury thresholds are gameplay approximations.
+Directional guards still assist interception and finishers are scripted.
+Run `node tests/duel.cjs` for the default game's posed combat tests or
+`npm test` for the full suite.
+
 ## How it plays
 
 - **Three guards** — high, left, right. Your blade sits in one of them; your cut comes from the guard you hold.
 - **Guard** the side the cut comes from to block it. Blocking costs posture.
 - **Parry** by pressing guard just before impact: the attacker reels and you get a fast riposte.
 - **Feint** by pressing guard early in your own swing.
-- **Thrust** goes through any held guard at a heavy posture cost; a parry or a sidestep answers it.
-- **Dodge** sideways slips thrusts and high cuts; backwards gets you out of reach.
-- A **clean cut** wounds. Three wounds and a fighter kneels — finish or show mercy.
-- A **broken guard** (full posture bar) leaves a fighter open: the next cut kills.
-- Wounds carry into the next duel; one closes between duels.
+- **Thrust** drives the point forward. A guard, parry or sidestep can stop it.
+- **Dodge** sideways to leave the attack line or backward to open distance.
+- An incapacitated fighter kneels. Finish the duel or show mercy.
+- A **broken guard** leaves a fighter open to a strike until recovery.
+- Arm wounds weaken attacks and parries. Leg wounds reduce mobility.
 - Two cuts landing together lock the blades in a **bind**: keep driving forward to win it and shove, kick, pommel-strike or throw.
 - A kneeling opponent can be finished cleanly (attack), with a **fatality** (F — both arms, then the head), with **bare hands** (G), or spared (M).
 - Every kill is followed by a slow-motion **replay** from a second camera; click to skip.
@@ -34,6 +57,7 @@ Static site: open `index.html` through any web server (`python3 -m http.server`)
 | File | What it holds |
 |---|---|
 | `src/main.js` | ladder, duel flow, camera, HUD |
+| `src/contact.js` | swept collisions, impact energy, injury and blood loss |
 | `src/duel.js` | combat rules (`Fighter`, `Duel`) and the opponent AI |
 | `src/figure.js` | the posed figure: pose library, IK, stepping, beheading |
 | `src/gfx.js` | renderer, ink-outline post pass, arena, blood / sparks / snow / trails |
