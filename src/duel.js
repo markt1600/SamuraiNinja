@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Figure, POSE } from 'zan/figure';
 import * as G from 'zan/gfx';
-import { sample, contact, injury, Condition } from './contact.js?v=v79';
+import { sample, contact, injury, Condition } from './contact.js?v=v80';
 import { sfx } from 'zan/audio';
 
 export const MIRROR = { high: 'high', left: 'right', right: 'left' };
@@ -58,11 +58,8 @@ export class Fighter {
     const dir = low && this.stance === 'high' ? 'left' : this.stance;
     this.atk = { dir, thrust, rip, low, target: this.target }; this.atkId = ATK_ID++; this.atkW = W; this.set('windup', W);
     this.riposteUntil = 0; this.buffer = null;
-    if (thrust) this.fig.go(['thrC', W * .62, 'out'], ['thrE', W * .38 + .03, 'in']);
-    else {
-      const path = low ? (dir === 'left' ? 'low' : 'lowRight') : dir;
-      this.fig.go([dir + 'C', W * .58, 'back'], [path + 'M', W * .24, 'in'], [path + 'E', W * .18 + .05, 'lin']);
-    }
+    const path = low ? (dir === 'left' ? 'low' : 'lowRight') : dir;
+    this.fig.attack(dir, path, W, thrust);
     sfx.windup(thrust);
   }
 
@@ -72,7 +69,9 @@ export class Fighter {
     _v.subVectors(foe.pos, this.pos).setY(0); const dist = _v.length();
     if (this.alive && this.state !== 'kneel' && this.state !== 'dodge') {
       let d = Math.atan2(_v.x, _v.z) - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.yaw += d * Math.min(1, dt * (this.state === 'windup' || this.state === 'strike' ? 5 : 12));
+      const winding = this.state === 'windup';
+      const committed = this.state === 'strike' || (winding && this.t > this.dur * .55);
+      this.yaw += d * Math.min(1, dt * (committed ? .65 : winding ? 5 : 12));
     }
     // guard edges: a parry is a fresh press, not a held or mashed button
     const gEdge = I.guard && !this.guardHeld;
@@ -104,9 +103,14 @@ export class Fighter {
       }
       case 'windup': {
         if (I.thrust && !this.atk.thrust && !this.atk.rip && !this.atk.exec && this.t < .3) { this.startAttack(true, duel); break; }   // a second click turns the cut into a thrust
-        if (this.t > this.dur * .36 && dist > (this.atk.thrust ? 1.52 : 1.32) * this.fig.root.scale.x) this.fwd(this.vel).multiplyScalar(this.atk.thrust ? 3.2 : 2.5);
+        const phase = Math.min(1, this.t / this.dur);
+        const step = Math.max(0, (phase - .22) / .78);
+        const reach = (this.atk.thrust ? .64 : .45) * this.fig.root.scale.x + .78 * this.fig.bladeLen;
+        const gap = Math.max(0, dist - reach);
+        const speed = (this.atk.thrust ? 4.6 : 3.8) * Math.sin(Math.PI * step);
+        this.fwd(this.vel).multiplyScalar(Math.min(speed, gap * 17));
         fig.striking = this.t > this.dur * .58;
-        if (!this.atk.glint && this.dur - this.t < T.parry) { this.atk.glint = true; G.burst('star', fig.tip, 0xffffff, .5, .14); }
+        if (!this.atk.glint && this.dur - this.t < T.parry) { this.atk.glint = true; G.burst('star', fig.tip, 0xffffff, .19, .095); }
         if (gEdge && this.t < this.dur * .6 && !this.atk.rip) {           // feint
           this.atk = null; this.set('recover', T.feint); this.poseName = ''; fig.go([this.stance, T.feint, 'out']); duel.emit('feint', this);
         } else if (this.t >= this.dur) { G.spray(fig.feet[1].p, this.fwd(_w), 5, .9); this.set('strike', T.follow); fig.striking = true; }
@@ -167,15 +171,17 @@ export class Fighter {
     this.pos.addScaledVector(this.vel, dt);
     // composure returns when the pressure is off
     if (this.alive && this.state !== 'broken' && time - this.lastPosture > 1.5 && !this.guard)
-      this.posture = Math.max(0, this.posture - 11 * this.condition.strength * this.condition.grip * dt);
-    if (this.alive && this.condition.rate > 1 && (this.dripT -= dt) < 0) {
-      this.dripT = rnd(.35, .65) / Math.min(3, this.condition.rate / 10);
-      const source = this.condition.wounds.reduce((a, b) => a.rate > b.rate ? a : b);
+      this.posture = Math.max(0, this.posture - 11 * this.condition.strength * this.condition.grip * Math.max(.35, 1 - this.condition.chest * .55) * dt);
+    if (this.alive && this.condition.external > 1 && (this.dripT -= dt) < 0) {
+      this.dripT = rnd(.35, .65) / Math.min(3, this.condition.external / 10);
+      const source = this.condition.wounds.reduce((a, b) => a.external > b.external ? a : b);
       const point = source.point || this.frame?.zones[source.zone]?.center || fig.chest;
       G.bleed(point, _v.set(0, -1, 0), 1, .6, .3);
     }
     if (this.state !== 'idle') this.walk.multiplyScalar(Math.max(0, 1 - 10 * dt));
     fig.exert = this.alive ? Math.min(1, this.posture / 100 + this.condition.trauma * .4) : 0;
+    fig.hunch = Math.min(1, this.condition.abdomen + .5 * this.condition.chest);
+    fig.gripLoss = 1 - this.condition.grip;
     fig.leftLeg = this.condition.leftLeg; fig.rightLeg = this.condition.rightLeg;
     fig.yaw = this.yaw; fig.vel.copy(this.vel);
   }
@@ -253,7 +259,7 @@ export class Duel {
         for (const f of all) {
           if (this.over || this.awaiting || a.state === 'kneel') break;
           if (!f.alive || f.state === 'kneel' || f.spared) continue;
-          f.condition.tick(dt);
+          f.condition.tick(dt, f.fig.striking ? 1 : f.vel.length() / 3);
           if (f.condition.incapacitated) this.yieldFighter(f);
         }
       }
@@ -344,7 +350,7 @@ export class Duel {
       return;
     }
     const covered = def.state === 'idle' && def.guard && (hit.part === 'steel' || atk.thrust || (def.stance === MIRROR[atk.dir] && def.stanceT > T.stance));
-    if (covered && this.time - def.guardAt <= T.parry * def.condition.grip) {                  // parry
+    if (covered && this.time - def.guardAt <= T.parry * def.condition.grip / (1 + def.condition.head)) {                  // parry
       const pn = 'p' + cap(def.stance);
       def.fig.go([pn, .05, 'out'], [pn, .12], ['b' + cap(def.stance), .15, 'io']); def.poseName = 'b' + cap(def.stance);
       def.riposteUntil = this.time + .7;
@@ -361,7 +367,13 @@ export class Duel {
       def.push.addScaledVector(away, impulse / def.fig.root.scale.x);
       att.push.addScaledVector(away, -impulse / att.fig.root.scale.x);
       att.set('recover', T.recover / att.condition.grip);
-      att.poseName = ''; att.fig.go([att.stance, att.dur, 'settle']);
+      att.poseName = '';
+      // Rebound at the contact point before returning to guard.
+      const back = hit.direction.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -att.yaw);
+      const pose = att.fig.pose;
+      const recoil = { ...pose, h: pose.h.clone().addScaledVector(back, -impulse * .052),
+        d: pose.d.clone().addScaledVector(back, -impulse * (.12 + .17 * hit.u)).normalize() };
+      att.fig.go([recoil, .085, 'out'], [att.stance, att.dur - .085, 'io']);
       const pn = 'b' + cap(def.stance), bp = POSE[pn];                     // a jolt through the guard, not a reel
       const jolt = { ...bp, h: bp.h.clone().add(_v.set(0, -.05, -.14)), d: bp.d.clone(), lean: bp.lean - .12 };
       def.fig.go([jolt, .05, 'out'], [pn, .22, 'io']); def.poseName = pn; def.addPosture((atk.thrust ? 28 : 19) * Math.min(1.5, hit.speed / (atk.thrust ? 5 : 11)) / def.condition.grip, this);
@@ -372,12 +384,14 @@ export class Duel {
     const s = wound.severity;
     if (s < .025) { sfx.thud(); def.addPosture(3, this); return; }
     def.lastWound = wound; def.condition.add(wound); att.fig.setBloody(true);
+    // The edge loses speed as it passes through the target.
+    if (att.fig.keys[0]?.arc) att.fig.drag = s * .56;
     const sweep = hit.direction;
     wound.point = def.fig.markWound(hit, wound);
     G.bleed(mid, sweep, Math.ceil(3 + s * 26), 1.2 + s * 4.6, .55);
     if (s > .25) G.gush({ at: wound.point, dir: sweep, dur: .09 + s * .24,
       speed: 2 + s * 4, strands: Math.ceil(4 * s), spread: .48, width: .012 + s * .024 });
-    if (wound.rate > 18) G.gush({ at: wound.point, dir: away.clone().negate().setY(.12),
+    if (wound.external > 18) G.gush({ at: wound.point, dir: away.clone().negate().setY(.12),
       dur: .55 + s * 1.1, speed: 2.6, strands: 2, pulse: 1.8, width: .024, pool: true });
     G.burst('streak', mid, G.BLOOD, 1 + s * 2, .2, sweep, .8);
     G.look.impact = s * .6; G.look.punch = s * .5; G.look.shake = s * .5;
@@ -395,8 +409,18 @@ export class Duel {
       def.atk = null; def.guard = false; def.poseName = '';
       const duration = .18 + s * .43;
       def.set('hit', duration);
-      const pose = atk.thrust ? 'hurt' : atk.dir === 'high' ? 'hurtH' : atk.dir === 'left' ? 'hurtR' : 'hurtL';
-      def.fig.go([pose, .1, 'out'], [def.stance, duration - .1, 'io']);
+      const side = hit.part.startsWith('left') ? 1 : -1;
+      const base = POSE[hit.part === 'head' || hit.part === 'neck' ? 'hurtH' :
+        hit.part.includes(' ') ? (side > 0 ? 'hurtL' : 'hurtR') : 'hurt'];
+      const reaction = { ...base, h: base.h.clone(), d: base.d.clone() };
+      if (/thigh|shin/.test(hit.part)) {
+        reaction.hy -= .13 * s; reaction.roll = side * .28 * s;
+        reaction.h.x -= side * .13; reaction.twist *= .35;
+      } else if (hit.part.endsWith('arm')) {
+        reaction.h.y -= .24 * s; reaction.d.y -= .5 * s; reaction.d.normalize();
+      } else if (hit.part === 'abdomen') reaction.lean += .28 * s;
+      else if (hit.part === 'chest') reaction.lean = -.22 * s;
+      def.fig.go([reaction, .1, 'out'], [def.stance, duration - .1, 'io']);
     }
     this.emit('wound', def);
   }
@@ -495,7 +519,7 @@ export class AI {
     }
     const q = this.queue;
     if (q) {
-      if (dist > Math.max(1.38, (q.thrust ? 1.6 : 1.37) * me.fig.root.scale.x + .75 * me.condition.mobility)) I.mz = 1;
+      if (dist > Math.max(1.38, (q.thrust ? .82 : .59) * me.fig.root.scale.x + .78 * me.fig.bladeLen + .75 * me.condition.mobility)) I.mz = 1;
       else if (!q.thrust && me.stance !== q.dir) I.stance = q.dir;
       else if (me.stanceT > .12) {
         if (q.thrust) I.thrust = true; else { I.attack = true; I.low = me.stance !== 'high' && Math.random() < .2; }

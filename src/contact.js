@@ -3,6 +3,16 @@ import { Vector3 } from 'three';
 const V = () => new Vector3();
 const clamp = x => Math.min(1, Math.max(0, x));
 
+// Match the curvature and the tapered point of the rendered katana.
+function along(out, frame, t) {
+  out.lerpVectors(frame.base, frame.tip, t);
+  if (frame.curve) {
+    const point = Math.max(0, (t - .91) / .09);
+    out.addScaledVector(frame.curve, .064 * t * (1 - t) - .009 * point);
+  }
+  return out;
+}
+
 // Collision spheres follow the posed joints, including crouching and footwork.
 // Keep the same order for consecutive samples on each fighter.
 export function sample(fig) {
@@ -15,7 +25,7 @@ export function sample(fig) {
   }
   const head = fig.headG.getWorldPosition(V());
   const hip = fig.chestG.getWorldPosition(V());
-  zone('head', head, .125);
+  zone('head', head, .114);
   zone('neck', V().lerpVectors(fig.neckW, head, .16), .074);
   zone('chest', fig.chest, .155);
   zone('abdomen', V().lerpVectors(hip, fig.chest, .31), .15);
@@ -29,8 +39,12 @@ export function sample(fig) {
     limb(side + 'shin', knee, foot, .064, 6);
   }
   const bodyCount = zones.length;
-  for (let i = 0; i <= 40; i++) zone('steel', V().lerpVectors(fig.base, fig.tip, i / 40), .019);
-  return { zones, bodyCount, base: fig.base.clone(), tip: fig.tip.clone() };
+  const curve = new Vector3(0, 0, 1).transformDirection(fig.sword.matrixWorld);
+  const edge = fig.keys[0]?.arc ? curve.clone() : null;
+  curve.multiplyScalar(fig.blade.scale.z);
+  const frame = { zones, bodyCount, edge, curve, base: fig.base.clone(), tip: fig.tip.clone() };
+  for (let i = 0; i <= 40; i++) zone('steel', along(V(), frame, i / 40), .019 / width);
+  return frame;
 }
 
 // Solve relative segment/sphere entry analytically in time. Along the blade,
@@ -41,13 +55,14 @@ export function contact(before, after, target0, target1, dt, attack, yaw, steel 
   const axis = V().subVectors(after.tip, after.base).normalize();
   const edge = attack.dir === 'high' ? new Vector3(0, -1, 0)
     : new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(attack.dir === 'left' ? -1 : 1);
+  if (after.edge) edge.copy(after.edge);
   edge.addScaledVector(axis, -edge.dot(axis)).normalize();
   const p = V(), motion = V(), offset = V(), relative = V(), normal = V();
   let first = null;
   for (let i = attack.thrust ? n : 0; i <= n; i++) {
     const u = i / n;
-    p.lerpVectors(before.base, before.tip, u);
-    motion.lerpVectors(after.base, after.tip, u).sub(p);
+    along(p, before, u);
+    along(motion, after, u).sub(p);
     for (let j = 0; j < (steel ? target1.zones.length : target1.bodyCount ?? target1.zones.length); j++) {
       const z = target1.zones[j], old = target0.zones[j].center;
       offset.subVectors(p, old);
@@ -78,8 +93,10 @@ export function injury(hit, thrust, bladeLength = 1) {
   const energy = .5 * (thrust ? 1.25 : .72) * bladeLength * hit.speed ** 2;
   const resistance = { head: 100, neck: 42, chest: 95, abdomen: 85 }[part] || 70;
   const severity = clamp((energy * (thrust ? 1.55 : 1) - 1.5) / resistance);
+  // Distinguish blood that reaches the surface from internal bleeding.
+  const internal = (part === 'abdomen' || part === 'chest') ? severity * (thrust ? .78 : .43) : 0;
   const rate = (part === 'neck' ? 105 : part === 'head' ? 32 : limb ? 28 : 55) * severity ** 2;
-  return { part, zone: hit.zone, severity, rate, energy, thrust, label: part + (severity > .65 ? ' · deep wound' : severity < .22 ? ' · graze' : thrust ? ' · puncture' : ' · cut') };
+  return { part, zone: hit.zone, severity, rate, external: rate * (1 - internal), energy, thrust, label: part + (severity > .65 ? ' · deep wound' : severity < .22 ? ' · graze' : thrust ? ' · puncture' : ' · cut') };
 }
 
 export class Condition {
@@ -89,10 +106,12 @@ export class Condition {
     this.refresh();
   }
   refresh() {
-    this.leftLeg = this.rightLeg = this.arm = this.leg = this.core = this.trauma = this.rate = 0;
+    this.head = this.chest = this.abdomen = this.external = this.leftLeg = this.rightLeg = this.arm = this.leg = this.core = this.trauma = this.rate = 0;
     for (const w of this.wounds) {
       const s = w.severity;
       this.rate += w.rate;
+      this.external += w.external ?? w.rate;
+      if (['head', 'chest', 'abdomen'].includes(w.part)) this[w.part] += s;
       if (w.part.endsWith('arm')) this.arm += s * (w.part.startsWith('right') ? 1 : .68);
       else if (/shin|thigh/.test(w.part)) {
         this.leg += s;
@@ -104,13 +123,25 @@ export class Condition {
     }
   }
   add(w) { this.wounds.push(w); this.refresh(); }
-  tick(dt) { this.blood = Math.max(0, this.blood - this.rate * this.blood * dt / 5000); }
+  tick(dt, effort = 0) {
+    // Small cuts gradually clot. Exertion increases loss from open wounds.
+    let changed = false;
+    for (const w of this.wounds) {
+      if (!w.rate || w.severity >= .28) continue;
+      const decay = Math.exp(-dt * (.068 - .035 * clamp(effort)));
+      w.rate *= decay;
+      if (w.rate < .01) w.rate = 0;
+      w.external = w.rate ? w.external * decay : 0; changed = true;
+    }
+    if (changed) this.refresh();
+    this.blood *= Math.exp(-this.rate * (1 + .3 * clamp(effort)) * dt / 5000);
+  }
   get strength() { return Math.max(.28, 1 - (1 - this.blood) * 1.7 - this.core * .23); }
   get grip() { return this.strength * Math.max(.4, 1 - this.arm * .48); }
   get mobility() { return this.strength * Math.max(.23, 1 - this.leg * .66); }
-  get incapacitated() { return this.blood < .65 || this.trauma >= 1.32 || this.arm >= 1.08 || this.leg >= 1.2; }
+  get incapacitated() { return this.blood < .65 || this.trauma >= 1.32 || this.wounds.some(w => w.part === 'right forearm' && w.severity >= .96) || this.arm >= 1.08 || this.leg >= 1.2; }
   treated() {
     return [...this.wounds].sort((a, b) => a.severity - b.severity).slice(1)
-      .map(w => ({ ...w, rate: 0, point: null, severity: w.severity * .65 }));
+      .map(w => ({ ...w, rate: 0, external: 0, point: null, severity: w.severity * .65 }));
   }
 }

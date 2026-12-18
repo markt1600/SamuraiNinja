@@ -4,6 +4,27 @@ A samurai duelling game in the browser. Ink-and-paper visuals, directional sword
 
 Static site: open `index.html` through any web server (`python3 -m http.server`). No build step. Three.js r164 is vendored in `vendor/`.
 
+## Sword motion and injuries (V80)
+
+Cuts follow a continuous arc through the chamber, crossing and follow-through.
+The torso turns ahead of the hands, and the cutting edge rotates into the swing.
+A committed cut has limited tracking. Stepping off the line late in a windup
+can leave the attacker facing the wrong way. Reaching too far can miss entirely.
+
+The blade keeps its length across different fighter builds. Its curve is
+sampled for contact, and a guard sends it back toward the attacker. A dropped
+sword can pivot on its tip or hilt before settling in the snow.
+
+Minor wounds gradually clot. Exertion increases blood loss, and deep torso
+injuries can bleed internally. Head injuries shorten the parry window, chest
+wounds delay posture recovery, and a severe sword-arm injury can end the duel.
+The injury thresholds are gameplay approximations. The existing cinematic
+finishers remain scripted.
+
+The new character shapes, folded collars, wrapped grips, curved swords, snow
+texture, timber details, cedar branches and distant ridgelines are procedural.
+The controls are unchanged. Run `npm test` to check the default and classic games.
+
 ## Contact and injuries (V79)
 
 The default game at `index.html` now checks the moving blade against the posed

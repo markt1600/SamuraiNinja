@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as G from 'zan/gfx';
 import { Fighter, Duel, AI, MIRROR, T } from 'zan/duel';
-import { Condition } from './contact.js?v=v79';
+import { Condition } from './contact.js?v=v80';
 import * as Input from 'zan/input';
 import { sfx } from 'zan/audio';
 import * as Replay from 'zan/replay';
@@ -132,8 +132,11 @@ function condition(el, f) {
   else {
     if (c.arm > .15) parts.push('Weak grip');
     if (c.leg > .15) parts.push('Limping');
-    if (c.core > .2) parts.push('Winded');
-    if (c.rate > 0) parts.push(c.rate > 20 ? 'Heavy bleeding' : 'Bleeding');
+    if (c.head > .2) parts.push('Dazed');
+    if (c.chest > .2) parts.push('Winded');
+    if (c.abdomen > .2) parts.push('Abdominal wound');
+    if (c.rate - c.external > 12) parts.push('Internal bleeding');
+    else if (c.rate > 0) parts.push(c.rate > 20 ? 'Heavy bleeding' : 'Bleeding');
     if (c.blood < .8) parts.push('Fading');
     if (!parts.length && f.wounds) parts.push('Bandaged');
   }
@@ -141,11 +144,11 @@ function condition(el, f) {
   if (el.textContent !== text) el.textContent = text;
 }
 function ring(el, f, foe, mirror) {
-  _p.copy(f.fig.chest); _p.project(camera);
+  _p.copy(f.fig.neckW); _p.y += .51 * f.fig.root.scale.y; _p.project(camera);
   const vis = _p.z < 1 && f.alive && f.state !== 'kneel' && (game.state === 'fight' || game.state === 'intro');
   el.style.display = vis ? '' : 'none'; if (!vis) return;
   const d = camera.position.distanceTo(f.fig.chest), ppm = innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360) * d);
-  const s = (mirror ? .52 : .44) * ppm / 70.8;
+  const s = Math.min(.53, Math.max(.28, (mirror ? .21 : .17) * ppm / 70.8));
   el.style.transform = `translate(${(_p.x * .5 + .5) * innerWidth}px,${(-_p.y * .5 + .5) * innerHeight}px) translate(-50%,-50%) scale(${s})`;
   const line = f.state === 'windup' && f.atk ? f.atk.dir : f.stance;
   const st = mirror ? MIRROR[line] : line, w = f.state === 'windup' && f.atk ? f.atk : null;

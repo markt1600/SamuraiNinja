@@ -31,7 +31,8 @@ const vm = require('node:vm');
     return { a, b, events, duel, step };
   }
   for (const dir of ['high', 'left', 'right', 'low', 'thrust']) {
-    const close = bout(1.9, dir);
+    // The distal edge at longer measure makes the deep slash used for replay.
+    const close = bout(dir === 'left' ? 2.3 : 1.9, dir);
     assert.equal(close.b.wounds, 1, dir);
     assert.ok(bout(3.3, dir).events.includes('whiff'));
     if (dir === 'low') assert.ok(close.b.condition.mobility < .8);
@@ -113,4 +114,69 @@ const vm = require('node:vm');
   assert.ok(fight.over?.victor === opponent);
   assert.ok(passive.wounds && passive.pos.toArray().every(Number.isFinite));
   console.log('PASS live opponent approach, attack and end of duel');
+  for (const path of ['high', 'left', 'right', 'low', 'lowRight', 'thrust']) {
+    const fig = make(true).fig;
+    fig.breath = 0;
+    const dir = path === 'low' ? 'left' : path === 'lowRight' ? 'right' : path;
+    fig.snap(path === 'thrust' ? 'high' : dir);
+    fig.attack(dir, path, .52, path === 'thrust');
+    let last, peak = 0, lastSpeed = 0, moving = 0;
+    for (let i = 0; i < 40; i++) {
+      fig.update(1/60);
+      const axis = fig.tip.clone().sub(fig.base).normalize();
+      const rear = fig.wri[1].clone().addScaledVector(axis, -.15);
+      assert.ok(rear.distanceTo(fig.wri[0]) < .001, path + ' grip');
+      if (last && i > 15) {
+        const velocity = fig.tip.clone().sub(last).multiplyScalar(60);
+        const speed = velocity.length();
+        assert.ok(Math.abs(speed - lastSpeed) < 5, path + ' discontinuity');
+        peak = Math.max(peak, speed); lastSpeed = speed;
+        if (fig.keys[0]?.arc && speed > 5) {
+          const edge = v(0,0,1).transformDirection(fig.sword.matrixWorld);
+          assert.ok(edge.dot(velocity.normalize()) > .86, path + ' edge');
+          moving++;
+        }
+      }
+      last = fig.tip.clone();
+    }
+    assert.ok(peak < 21 && lastSpeed < .6);
+    if (path !== 'thrust') assert.ok(moving > 10 && peak > 12);
+    fig.dropSword();
+    const sword = fig.pieces[0], {a,b,length} = sword.rod;
+    for (let i = 0; i < 240 && !sword.rest; i++) {
+      fig.fallSword(sword, 1/60);
+      assert.ok(a.p.y >= .037 && b.p.y >= .018);
+      assert.ok(Math.abs(a.p.distanceTo(b.p) - length) < .004, path + ' rod length');
+    }
+    assert.ok(sword.rest, path + ' dropped sword');
+  }
+  console.log('PASS six weapon paths, cutting edge, two-hand grip and dropped sword contacts');
+
+  for (const [build, blade] of [[[1.3,1.07],[1.05,1.7]], [[.95,1.02],[1.28,.8]], [[.88,.9],[1,1]]]) {
+    const fig = new Fighter({ look: { build, blade } }, false).fig;
+    fig.snap('left'); fig.attack('left','left',.52,false);
+    for (let i=0;i<38;i++) {
+      fig.update(1/60);
+      assert.ok(Math.abs(fig.base.distanceTo(fig.tip) - .78 * blade[0]) < 1e-6);
+      assert.ok(Math.abs(fig.wri[0].distanceTo(fig.wri[1]) - .15) < .001);
+    }
+    const held = fig.snapshot();
+    fig.dropSword(); fig.update(1/60);
+    const dropped = fig.snapshot();
+    fig.restore(held,held,0); fig.update(0,true);
+    assert.ok(fig.sword.parent === fig.weaponFrame);
+    fig.restore(dropped,dropped,0); fig.update(0,true);
+    assert.ok(fig.sword.parent === env.scene);
+  }
+  console.log('PASS rigid blade length, grip and replay across fighter builds');
+  const graze = new Condition(), deep = new Condition(), active = new Condition();
+  graze.add(injury({ part:'left arm', speed:6 }, false));
+  const startRate = graze.rate;
+  for (const c of [deep,active]) c.add(injury({part:'chest',speed:8},true));
+  assert.ok(deep.external < deep.rate && deep.external > 0);
+  for (let i=0;i<600;i++) { graze.tick(1/60); deep.tick(1/60); active.tick(1/60,1); }
+  assert.ok(graze.rate < startRate && active.blood < deep.blood);
+  const wrist = new Condition([injury({part:'right forearm',speed:16},false)]);
+  assert.ok(wrist.incapacitated && !new Condition(wrist.treated()).incapacitated);
+  console.log('PASS clotting, internal bleeding, exertion and grip failure');
 })().catch(e => { console.error(e); process.exitCode = 1; });

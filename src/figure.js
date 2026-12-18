@@ -15,7 +15,7 @@ function P(h, d, o = {}) {
 const mir = p => ({ ...p, h: V(-p.h.x, p.h.y, p.h.z), d: V(-p.d.x, p.d.y, p.d.z), twist: -p.twist, roll: -p.roll });
 export const POSE = {
   // the three guards
-  high:  P([0, 1.6, .14], [0, .86, -.5], { hy: .9 }),
+  high:  P([-.055, 1.69, .215], [0, .85, -.53], { hy: .9 }),
   left:  P([.2, 1.2, .24], [.34, .92, -.18], { twist: .3, hy: .88 }),
   // cuts: chamber -> through -> end
   highC: P([0, 1.7, -.04], [0, .45, -.9], { lean: -.1, hy: .92 }),
@@ -74,6 +74,29 @@ function blend(out, a, b, t) {
   out.h.lerpVectors(a.h, b.h, t); slerpDir(out.d, a.d, b.d, t);
   for (const k of ['lean', 'twist', 'roll', 'hy', 'hz', 'nod', 'limp', 'kick', 'free']) out[k] = lerp(a[k], b[k], t);
 }
+// Swing around the axis of the small circle through all three authored
+// directions. This preserves blade length and tangent through the crossing.
+const smooth = t => t * t * (3 - 2 * t);
+function swingTrack(a, m, b, duration) {
+  const axis = V().subVectors(m.d, a.d).cross(V().subVectors(b.d, a.d)).normalize();
+  const radial = a.d.clone().addScaledVector(axis, -axis.dot(a.d)).normalize();
+  const tangent = V().crossVectors(axis, radial);
+  const angle = (Math.atan2(tangent.dot(b.d), radial.dot(b.d)) + 2 * Math.PI) % (2 * Math.PI);
+  const handle = m.h.clone().multiplyScalar(2).addScaledVector(a.h, -.5).addScaledVector(b.h, -.5);
+  return { a, b, axis, angle, handle, duration };
+}
+function followSwing(out, path, t) {
+  const { a, b, axis, angle, handle } = path;
+  // All channels come to rest together, with the trunk and hands leading.
+  const lead = t * (1 - t);
+  const body = smooth(t + .46 * lead), hands = smooth(t + .2 * lead);
+  blend(out, a, b, body);
+  out.h.copy(a.h).multiplyScalar((1 - hands) ** 2)
+    .addScaledVector(handle, 2 * hands * (1 - hands)).addScaledVector(b.h, hands * hands);
+  out.d.copy(a.d).applyAxisAngle(axis, angle * smooth(t));
+  out.hy -= .034 * Math.sin(Math.PI * body) ** 2;
+}
+
 const EASE = {
   lin: t => t, out: t => 1 - (1 - t) ** 3, in: t => t * t * t, io: t => t * t * (3 - 2 * t),
   back: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -92,14 +115,50 @@ function twoBone(a, t, l1, l2, pole, mid, end) {
 }
 
 const cyl = (rTop, rBot, seg = 10) => new THREE.CylinderGeometry(rTop, rBot, 1, seg).translate(0, .5, 0);
+// Cross sections are measured along the local bone, with independent
+// width and depth. A small forward offset defines the jaw and cheek planes.
+function profile(rows, sides = 18) {
+  const xyz = [], uv = [], triangles = [];
+  rows.forEach(([y, width, depth, offset = 0], i) => {
+    for (let j = 0; j <= sides; j++) {
+      const theta = 2 * Math.PI * j / sides;
+      xyz.push(width * Math.sin(theta), y, offset + depth * Math.cos(theta));
+      uv.push(j / sides, i / (rows.length - 1));
+      if (i && j) {
+        const k = i * (sides + 1) + j;
+        triangles.push(k - sides - 2, k - sides - 1, k, k - sides - 2, k, k - 1);
+      }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(triangles); geo.computeVertexNormals(); return geo;
+}
+function bladeGeometry(width, thickness) {
+  const geo = new THREE.BoxGeometry(thickness, .78, width, 1, 24, 1).translate(0, .47, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - .08) / .78;
+    const point = Math.max(0, (t - .91) / .09);
+    const taper = (1 - .27 * t) * (1 - point * point);
+    pos.setZ(i, pos.getZ(i) * taper + .016 * 4 * t * (1 - t) - .009 * point);
+    pos.setX(i, pos.getX(i) * (.45 + .55 * taper));
+  }
+  geo.computeVertexNormals(); return geo;
+}
 const GEO = {
-  thigh: cyl(.118, .112), shin: cyl(.175, .12), upper: cyl(.082, .07), fore: cyl(.1, .084),
-  torso: cyl(.215, .165, 12), skirt: cyl(.25, .175, 12), neck: cyl(.05, .055, 8),
-  head: new THREE.SphereGeometry(.125, 14, 10), hand: new THREE.SphereGeometry(.046, 8, 6),
+  thigh: cyl(.118, .112), shin: cyl(.175, .12), upper: profile([[0,0,0],[.05,.074,.075],[.25,.084,.081],[.65,.077,.07],[1,.064,.061],[1.01,0,0]]),
+  fore: profile([[0,.059,.061],[.2,.074,.071],[.68,.058,.056],[.94,.043,.041],[1,.039,.038],[1.01,0,0]]),
+  torso: profile([[0,0,0],[.02,.167,.172],[.26,.168,.168],[.56,.194,.202],[.77,.218,.204],[.87,.221,.17],[.96,.135,.12],[1,.067,.079],[1.01,0,0]],24), skirt: cyl(.25, .175, 12), neck: cyl(.05, .055, 8),
+  head: profile([[-.124,0,0,.061],[-.116,.037,.041,.055],[-.09,.069,.074,.03],
+    [-.054,.086,.095,.012],[-.02,.096,.111,0],[.009,.094,.109,-.002],[.037,.097,.115,-.004],
+    [.076,.094,.107,-.01],[.106,.068,.084,-.012],[.124,.032,.042,-.012],[.129,0,0,-.012]],24), hand: new THREE.SphereGeometry(.046, 8, 6),
   hair: new THREE.SphereGeometry(.134, 14, 8, 0, Math.PI * 2, 0, Math.PI * .56),
   knot: new THREE.CylinderGeometry(.03, .04, .1, 6), kasa: new THREE.ConeGeometry(.37, .17, 14),
-  band: new THREE.CylinderGeometry(.139, .139, .036, 14), foot: new THREE.BoxGeometry(.1, .06, .25).translate(0, 0, .045),
-  blade: (() => { const g = new THREE.BoxGeometry(.012, .78, .046, 1, 6, 1).translate(0, .47, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > .85) { p.setZ(i, .019); p.setX(i, p.getX(i) * .3); } return g; })(),   // drawn to a point at the tip
+  band: new THREE.CylinderGeometry(.139, .139, .036, 14), foot: profile([[-.029,0,0,.045],[-.028,.052,.128,.045],[-.01,.055,.13,.045],
+    [.011,.051,.119,.039],[.04,.043,.081,.009],[.067,.04,.052,0],[.075,0,0,0]]),
+  blade: bladeGeometry(.036, .007), outline: bladeGeometry(.044, .003),
   tsuba: new THREE.CylinderGeometry(.046, .046, .012, 10).translate(0, .075, 0),
   grip: new THREE.CylinderGeometry(.016, .019, .27, 8).translate(0, -.065, 0), saya: new THREE.CylinderGeometry(.022, .017, .8, 8),
   stump: new THREE.CylinderGeometry(.052, .052, .02, 8),
@@ -167,7 +226,29 @@ export class Figure {
     for (const sx of [-1, 1]) { const l = add(new THREE.BoxGeometry(.036, .34, .02), white, this.chestG); l.position.set(sx * .052, .33, .128); l.rotation.z = sx * .36; l.rotation.x = -.1; }
     const ob = add(new THREE.CylinderGeometry(.176, .172, .1, 12), obi, this.chestG); ob.scale.z = .68; ob.position.y = .02;
     const kn = add(new THREE.BoxGeometry(.1, .06, .04), obi, this.chestG); kn.position.set(.03, .02, .125);
-    const sh = add(new THREE.BoxGeometry(.5, .035, .2), toon(look.gi), this.chestG); sh.position.set(0, .45, 0);     // squared shoulders
+    const round = (parent, material, x, y, z, w, h, d) => {
+      const part = add(new THREE.SphereGeometry(1, 12, 9), material, parent);
+      part.position.set(x, y, z); part.scale.set(w, h, d); return part;
+    };
+    const trim = toon(0x312825);
+    for (const side of [-1, 1]) {
+      round(this.chestG, gi, side * .166, .405, 0, .098, .073, .096).rotation.z = -side * .24;
+      const lapel = add(new THREE.BoxGeometry(.05, .394, .017), gi, this.chestG);
+      lapel.position.set(side * .07, .302, .125); lapel.rotation.z = side * .39;
+      const foot = side > 0 ? this.m.ftL : this.m.ftR;
+      round(foot, toon(0x866749), 0, -.022, .046, .056, .012, .134);
+      for (const sign of [-1,1]) {
+        const strap = add(new THREE.BoxGeometry(.015,.009,.12),trim,foot);
+        strap.position.set(sign*.022,.022,.081); strap.rotation.set(.29,-sign*.39,0);
+      }
+      const hand = side > 0 ? this.m.hdL : this.m.hdR;
+      hand.scale.set(.87, 1.09, .94);
+      round(hand, skin, -side * .026, .009, .024, .021, .032, .016).rotation.z = side * .63;
+      for (let n = 0; n < 3; n++) {
+        const wrap = add(new THREE.CylinderGeometry(.18, .18, .009, 24), trim, this.chestG);
+        wrap.position.y = -.017 + n * .033; wrap.scale.z = .69; wrap.rotation.z = side * .052;
+      }
+    }
     if (look.crest != null) {                                    // the house mark, worn between the shoulders
       const cm = flat(look.crest, { side: THREE.DoubleSide }), r1 = add(new THREE.RingGeometry(.04, .058, 20), cm, this.chestG), r2 = add(new THREE.CircleGeometry(.022, 12), cm, this.chestG);
       for (const o of [r1, r2]) { o.position.set(0, .3, -.146); o.rotation.y = Math.PI; o.castShadow = false; }
@@ -177,13 +258,31 @@ export class Figure {
     this.headG = new THREE.Group(); this.root.add(this.headG);
     add(GEO.head, skin, this.headG);
     const ink = flat(0x15120f);
-    for (const sx of [-1, 1]) {
-      const e = add(new THREE.BoxGeometry(.032, .012, .01), ink, this.headG); e.position.set(sx * .046, .012, .118); e.castShadow = false;
-      const b = add(new THREE.BoxGeometry(.046, .01, .01), ink, this.headG); b.position.set(sx * .046, .042, .116); b.rotation.z = -sx * .28; b.castShadow = false;
+    const Hskin = this.headG;
+    const shade = toon(new THREE.Color(look.skin ?? 0xe8cfb4).multiplyScalar(.68).getHex());
+    const brow = flat(look.hair ?? 0x241d1b);
+    if (look.hat !== 'hood') {
+      for (const sx of [-1, 1]) {
+        round(Hskin, skin, sx * .094, -.012, -.006, .018, .033, .019);
+        round(Hskin, shade, sx * .102, -.012, .004, .011, .02, .011);
+        const eye = round(Hskin, ink, sx * .038, .007, .099, .019, .0045, .006);
+        eye.rotation.y = sx * .37;
+        const ridge = round(Hskin, brow, sx * .04, .029, .103, .028, .005, .006);
+        ridge.rotation.set(0, sx * .37, sx * .22);
+        round(Hskin, shade, sx * .013, -.031, .112, .009, .006, .008);
+      }
+      round(Hskin, skin, 0, -.007, .111, .013, .037, .016).rotation.x = -.31;
+      round(Hskin, skin, 0, -.029, .124, .015, .012, .014);
+      round(Hskin, shade, 0, -.068, .104, .024, .008, .005);
+      round(Hskin, ink, 0, -.064, .11, .026, .0024, .003);
+      if (look.hat === 'bald') {
+        round(Hskin, brow, 0, -.108, .078, .041, .026, .022);
+        for (const sx of [-1, 1]) round(Hskin, brow, sx * .021, -.052, .104, .026, .008, .009).rotation.z = -sx * .36;
+      }
     }
     // the head is the signature: each fighter is known first by its outline
     const hairM = toon(look.hair ?? 0x18120f), H = this.headG, hat = look.hat || 'knot';
-    const cap = () => { const h = add(GEO.hair, hairM, H); h.rotation.x = -.28; };
+    const cap = () => { const h = add(GEO.hair, hairM, H); h.scale.set(.81, 1.04, .94); h.rotation.x = -.28; h.position.z = -.009; };
     if (hat === 'kasa') { const k = add(GEO.kasa, toonTex(0xc7ad72, pat('kasa')), H); k.position.y = .12; }
     else if (hat === 'knot') { cap(); const k = add(GEO.knot, hairM, H); k.position.set(0, .14, -.05); k.rotation.x = -.5; }
     else if (hat === 'long') {                              // loose hair to the shoulder blades, and a high tail
@@ -199,12 +298,20 @@ export class Figure {
       for (const sx of [-1, 1]) { const e = add(new THREE.BoxGeometry(.03, .012, .01), ink, H); e.position.set(sx * .045, .014, .146); }
       const n = add(new THREE.CylinderGeometry(.07, .1, .12, 8), toon(look.hood ?? 0x101012), H); n.position.y = -.14;
     }                                                       // 'bald': nothing at all
-    if (look.band) { const b = add(GEO.band, flat(look.band), this.headG); b.position.y = .035; b.rotation.x = -.12; }
-    this.sword = new THREE.Group(); this.root.add(this.sword);
+    if (look.band) { const b = add(GEO.band, flat(look.band), this.headG); b.scale.set(.81, .83, .93); b.position.y = .047; b.rotation.x = -.12; }
+    // Cancel nonuniform body scaling before rotating the rigid weapon.
+    this.weaponFrame = new THREE.Group(); this.root.add(this.weaponFrame);
+    this.sword = new THREE.Group(); this.weaponFrame.add(this.sword);
     this.bladeMat = steel(); this.blade = add(GEO.blade, this.bladeMat, this.sword); this.blade.layers.set(FX); this.blade.renderOrder = 4;
     // a hair of ink behind the steel, so the blade still reads against snow
-    const bk = add(new THREE.BoxGeometry(.003, .8, .064).translate(0, .465, 0), new THREE.MeshBasicMaterial({ color: 0x15120f, transparent: true, opacity: .85, depthWrite: false, fog: false }), this.sword); bk.layers.set(FX); bk.renderOrder = 3; bk.castShadow = false; const hb = add(new THREE.CylinderGeometry(.014, .014, .03, 6), toon(0xc9a24a), this.sword); hb.position.y = .095; hb.scale.z = 1.8; add(GEO.tsuba, dark, this.sword); add(GEO.grip, toon(look.grip ?? 0x2a2a30), this.sword);
-    this.trail = new Trail(12, [.3, .34, .42], .5); this.glint = new Trail(10, [2.4, 2.4, 2.6], .95); this._g0 = V(); this._g1 = V();
+    const bk = add(GEO.outline, new THREE.MeshBasicMaterial({ color: 0x15120f, transparent: true, opacity: .85, depthWrite: false, fog: false }), this.sword); bk.layers.set(FX); bk.renderOrder = 3; bk.castShadow = false; const hb = add(new THREE.CylinderGeometry(.014, .014, .03, 6), toon(0xc9a24a), this.sword); hb.position.y = .095; hb.scale.z = 1.8; add(GEO.tsuba, dark, this.sword); add(GEO.grip, toon(look.grip ?? 0x2a2a30), this.sword);
+    for (let i = 0; i < 9; i++) {
+      const wrap = add(new THREE.CylinderGeometry(.019, .019, .008, 8), trim, this.sword);
+      wrap.position.y = .049 - i * .028; wrap.rotation.z = (i % 2 ? 1 : -1) * .36;
+    }
+    const ring = add(new THREE.TorusGeometry(.044, .003, 5, 24), toon(0xb59353), this.sword);
+    ring.position.y = .075; ring.rotation.x = Math.PI / 2;
+    this.trail = new Trail(9, [.3, .34, .42], .5); this.glint = new Trail(6, [1.1, 1.18, 1.4], .34); this._g0 = V(); this._g1 = V();
     this.pose = clonePose(POSE.rest); this.from = clonePose(POSE.rest); this.keys = []; this.kt = 0;
     this.feet = [{ p: V(), from: V(), to: V(), t: -1, home: [.15, -.25] }, { p: V(), from: V(), to: V(), t: -1, home: [-.12, .24] }];
     this.pos = V(); this.yaw = 0; this.vel = V(); this.striking = false;
@@ -238,10 +345,10 @@ export class Figure {
     if (limb || key === 'neck') {
       normal.y = 0;
       normal.normalize();
-      const radius = { arm: .089, forearm: .102, shin: .185, thigh: .18, neck: .06 }[key];
+      const radius = { arm: .08, forearm: .066, shin: .185, thigh: .18, neck: .06 }[key];
       local.copy(normal).multiplyScalar(radius).setY(THREE.MathUtils.clamp(local.y, .07, .93));
     } else if (key === 'head') {
-      normal.normalize(); local.copy(normal).multiplyScalar(.132);
+      normal.normalize(); local.copy(normal).multiply(V(.101, .127, .117));
     } else {
       // Elliptical torso, narrower from front to back than shoulder to shoulder.
       const y = THREE.MathUtils.clamp(local.y, .045, .45);
@@ -301,7 +408,16 @@ export class Figure {
   setBloody(on) { this.bloody = on; this.bladeMat.uniforms.uBlood.value = on ? 1 : 0; }
 
   /** queue pose keys: [name|pose, seconds, ease] ...; replaces whatever was playing */
-  go(...keys) { this.from = clonePose(this.pose); this.keys = keys.map(k => ({ p: typeof k[0] === 'string' ? POSE[k[0]] : k[0], d: Math.max(.001, k[1]), e: EASE[k[2] || 'out'] })); this.kt = 0; }
+  attack(dir, path, wind, thrust) {
+    this.go([thrust ? 'thrC' : dir + 'C', wind * .51, 'io']);
+    if (thrust) {
+      this.keys.push({ p: POSE.thrE, d: wind * .49 + .04, e: EASE.io });
+    } else {
+      const arc = swingTrack(POSE[dir + 'C'], POSE[path + 'M'], POSE[path + 'E'], wind * .49 + .062);
+      this.keys.push({ p: arc.b, d: arc.duration, arc });
+    }
+  }
+  go(...keys) { this.drag = 0; this.from = clonePose(this.pose); this.keys = keys.map(k => ({ p: typeof k[0] === 'string' ? POSE[k[0]] : k[0], d: Math.max(.001, k[1]), e: EASE[k[2] || 'out'] })); this.kt = 0; }
   snap(name) { this.pose = clonePose(POSE[name]); this.from = clonePose(this.pose); this.keys = []; }
   place(x, z, yaw) {
     this.pos.set(x, 0, z); this.yaw = yaw; this.vel.set(0, 0, 0);
@@ -315,10 +431,15 @@ export class Figure {
   update(dt, replay) {
     // pose track
     // Carry overshoot across pose keys so a fast swing never pauses for a frame.
-    if (!replay && this.keys.length) this.kt += dt;
+    if (!replay && this.keys.length) {
+      this.kt += dt * (1 - this.drag);
+      this.drag *= Math.exp(-10 * dt);
+    }
     while (!replay && this.keys.length) {
       const k = this.keys[0];
-      const t = Math.min(1, this.kt / k.d); blend(this.pose, this.from, k.p, k.e(t));
+      const t = Math.min(1, this.kt / k.d);
+      if (k.arc) followSwing(this.pose, k.arc, t);
+      else blend(this.pose, this.from, k.p, k.e(t));
       if (t >= 1) { this.from = clonePose(k.p); this.keys.shift(); this.kt -= k.d; } else break;
     }
     const p = this.pose, R = this.root;
@@ -355,7 +476,7 @@ export class Figure {
     const sw = Math.sin(this.breath * .9) * live;
     const hip = _j.hip.set(sw * .012 + shift, p.hy + br - Math.abs(this.rollV) * .12, p.hz);
     const lift = (this.feet[0].p.y + this.feet[1].p.y) * .25; hip.y += lift;
-    const qC = _j.qC.setFromEuler(_e.set(p.lean + this.leanV + Math.sin(this.breath * 1.7) * .012 * ex, p.twist + sw * .025 - counter, p.roll + this.rollV - shift * .5, 'YXZ'));
+    const qC = _j.qC.setFromEuler(_e.set(p.lean + (this.hunch || 0) * .15 * live + this.leanV + Math.sin(this.breath * 1.7) * .012 * ex, p.twist + sw * .025 - counter, p.roll + this.rollV - shift * .5, 'YXZ'));
     const qH = _j.qH.setFromEuler(_e.set(p.lean * .35, p.twist * .35, 0, 'YXZ'));
     const neck = _j.neck.set(0, .5, 0).applyQuaternion(qC).add(hip);
     const qHead = _j.qHead.setFromEuler(_e.set(p.lean * (p.limp ? 1 : .35) + p.nod, p.twist * .3, p.roll * .5, 'YXZ'));
@@ -377,34 +498,77 @@ export class Figure {
       const sgn = i ? -1 : 1, f = this.feet[i];
       const hj = _j.a.set(sgn * .1, -.03, 0).applyQuaternion(qH).add(hip);
       const dx = f.p.x - this.pos.x, dz = f.p.z - this.pos.z;
-      const ank = _j.b.set(dx * c + dz * s, f.p.y + .07, -dx * s + dz * c);
+      const ank = _j.b.set((dx * c + dz * s) / R.scale.x, f.p.y / R.scale.y + .073,
+        (-dx * s + dz * c) / R.scale.z);
       if (i && p.kick > 0) ank.lerp(_c.set(-.08, .78, .92), p.kick);
       twoBone(hj, ank, L_TH, L_SH, _c.set(sgn * .35, .1, 1), _j.mid, _j.end);
       seg(i ? M.thR : M.thL, hj, _j.mid); seg(i ? M.shR : M.shL, _j.mid, _j.end);
       this.legJ[i][0].copy(hj); this.legJ[i][1].copy(_j.mid); this.legJ[i][2].copy(_j.end);
-      const ft = i ? M.ftR : M.ftL; ft.position.copy(_j.end).setY(_j.end.y - .04); ft.rotation.set(0, sgn * .22 * (i ? .4 : 1.6), 0);
+      const ft = i ? M.ftR : M.ftL;
+      ft.position.copy(_j.end).setY(_j.end.y - .04);
+      ft.rotation.set(.12 * f.p.y, sgn * .22 * (i ? .4 : 1.6) + p.twist * (i ? .12 : .32), 0);
     }
 
     // sword and arms
     const grip = _j.grip.copy(p.h); grip.y += (hip.y - .9) * .8 + Math.sin(this.breath * 1.7) * .007 * live; grip.z += p.hz * .6; grip.x += sw * .012;
+    const weakness = (this.gripLoss || 0) * live;
+    grip.y -= weakness * .15;
+    grip.x += Math.sin(this.breath * 29) * weakness * .013;
     const shR = _j.sR.set(-.2, .42, 0).applyQuaternion(qC).add(hip), shL = _j.sL.set(.2, .42, 0).applyQuaternion(qC).add(hip);
+    const shaft = _j.shaft.copy(p.d).multiply(R.scale);
+    const spacing = .15 / shaft.length();
+    shaft.normalize();
+    // Project the common grip into both arms' reachable volumes. The
+    // rear wrist is 15 cm below the lead wrist along the weapon.
+    if (!this.swordGone && p.limp < .5 && p.free < .5) {
+      const rear = _d.copy(shL).addScaledVector(p.d, spacing);
+      for (let n = 0; n < 4; n++) {
+        grip.sub(rear).clampLength(0, L_UA + L_FA - .003).add(rear);
+        grip.sub(shR).clampLength(0, L_UA + L_FA - .003).add(shR);
+      }
+    }
     twoBone(shR, grip, L_UA, L_FA, _c.set(-.6, -.8, -.35).applyQuaternion(qC), _j.mid, _j.end);
     if (!this.swordGone) grip.copy(_j.end);          // the sword never leaves the hand
     seg(M.uaR, shR, _j.mid); seg(M.faR, _j.mid, _j.end); M.hdR.position.copy(_j.end); M.stR.position.copy(shR);
     this.elb[1].copy(_j.mid); this.wri[1].copy(_j.end);
-    const lh = _j.b.copy(grip).addScaledVector(p.d, -.15);
+    const lh = _j.b.copy(grip).addScaledVector(p.d, -spacing);
     if (p.free > .5) lh.set(-grip.x, grip.y, grip.z);
     if (p.limp > .5) lh.set(.34, .05, shL.z + .2);
     twoBone(shL, lh, L_UA, L_FA, _c.set(.6, -.8, -.35).applyQuaternion(qC), _j.mid, _j.end);
     seg(M.uaL, shL, _j.mid); seg(M.faL, _j.mid, _j.end); M.hdL.position.copy(_j.end); M.stL.position.copy(shL);
     this.elb[0].copy(_j.mid); this.wri[0].copy(_j.end);
-    if (!this.swordGone) { this.sword.position.copy(grip); this.sword.quaternion.setFromUnitVectors(UP, p.d); }
+    if (!this.swordGone) {
+      M.hdR.quaternion.setFromUnitVectors(UP, p.d);
+      M.hdL.quaternion.copy(M.hdR.quaternion);
+      this.weaponFrame.scale.set(1,1,1).divide(R.scale);
+      this.sword.position.copy(grip).multiply(R.scale);
+      // Keep the sharp edge tangent to the arc. Roll into it in preparation.
+      const arc = this.keys[0]?.arc || this.keys[1]?.arc;
+      if (!replay) {
+        if (arc) this.cutAxis = arc.axis;
+        const roll = arc ? (this.keys[0].arc ? 1 : smooth(Math.min(1, this.kt / this.keys[0].d))) : 0;
+        this.edgeRoll = arc ? roll : (this.edgeRoll || 0) * Math.exp(-12 * dt);
+      }
+      this.sword.quaternion.setFromUnitVectors(UP, shaft);
+      if (this.cutAxis && this.edgeRoll > .001) {
+        const tangent = _a.crossVectors(this.cutAxis, p.d).multiply(R.scale);
+        tangent.addScaledVector(shaft,-tangent.dot(shaft)).normalize();
+        const face = _b.set(0, 0, 1).applyQuaternion(this.sword.quaternion);
+        const roll = Math.atan2(_c.crossVectors(face, tangent).dot(shaft), face.dot(tangent));
+        this.sword.rotateY(roll * this.edgeRoll);
+      }
+    }
 
     // world-space handles for the rules and the effects
     R.updateMatrixWorld(true);
     for (const mark of this.cuts) mark.point.setFromMatrixPosition(mark.group.matrixWorld);
-    this.base.copy(grip).addScaledVector(p.d, .1).applyMatrix4(R.matrixWorld);
-    this.tip.copy(grip).addScaledVector(p.d, .1 + .76 * this.bladeLen).applyMatrix4(R.matrixWorld);
+    if (!replay && dt > 0 && !this.swordGone) {
+      this.lastBase = (this.lastBase || V()).copy(this.base);
+      this.lastTip = (this.lastTip || V()).copy(this.tip);
+      this.sampleTime = dt;
+    }
+    this.base.set(0,.08,0).applyMatrix4(this.blade.matrixWorld);
+    this.tip.set(0,.86,0).applyMatrix4(this.blade.matrixWorld);
     this.chest.set(0, .34, 0).applyQuaternion(qC).add(hip).applyMatrix4(R.matrixWorld);
     this.neckW.copy(neck).applyMatrix4(R.matrixWorld);
     if (this.coat) { for (const q of this.pins) q.applyMatrix4(R.matrixWorld); this.coat.update(dt, this.pins, this.pos, this.yaw); }
@@ -413,12 +577,13 @@ export class Figure {
     for (const q of this.waist) q.applyMatrix4(R.matrixWorld); for (const L of this.legJ) for (const q of L) q.applyMatrix4(R.matrixWorld);
     this.hakama.update(dt, this.waist, this.legJ, this.vel);
     for (let i = 0; i < 2; i++) this.sleeves[i].update(dt, this.elb[i].applyMatrix4(R.matrixWorld), this.wri[i].applyMatrix4(R.matrixWorld), !this.armOff[i] && !this.noSleeves);
-    this.bladeMat.uniforms.uFlare.value = this.striking ? 1 : 0;          // steel flares as it moves
+    this.bladeMat.uniforms.uFlare.value = this.striking ? .38 : 0;          // steel flares as it moves
     this.trail.push(this.base, this.tip, this.striking, dt);
     this.glint.push(this._g0.lerpVectors(this.base, this.tip, .55), this._g1.lerpVectors(this.base, this.tip, .97), this.striking, dt);
 
     for (const o of this.pieces) {
       if (o.rest || replay) continue;
+      if (o.rod) { this.fallSword(o, dt); continue; }
       o.v.y -= 9.8 * dt; o.g.position.addScaledVector(o.v, dt);
       if (o.roll) {
         if (o.g.position.y < o.h) { o.g.position.y = o.h; if (o.v.y < -1) o.v.y *= -.32; else o.v.y = 0; o.v.x *= 1 - 2.2 * dt; o.v.z *= 1 - 2.2 * dt; }
@@ -437,7 +602,7 @@ export class Figure {
   /** everything needed to draw this figure again later */
   snapshot() {
     return { x: this.pos.x, z: this.pos.z, yaw: this.yaw, vx: this.vel.x, vz: this.vel.z, pose: clonePose(this.pose), f0: this.feet[0].p.clone(), f1: this.feet[1].p.clone(),
-      cuts: this.cuts.length, bloody: this.bloody, striking: this.striking, headless: this.headless, armOff: [...this.armOff], swordGone: this.swordGone, swordVis: this.sword.visible,
+      gripLoss: this.gripLoss, hunch: this.hunch, edgeRoll: this.edgeRoll, cutAxis: this.cutAxis, cuts: this.cuts.length, bloody: this.bloody, striking: this.striking, headless: this.headless, armOff: [...this.armOff], swordGone: this.swordGone, swordVis: this.sword.visible,
       pieces: this.pieces.map(o => ({ p: o.g.position.clone(), q: o.g.quaternion.clone() })) };
   }
   /** pose the figure between two snapshots (replay) */
@@ -446,11 +611,13 @@ export class Figure {
     let d = B.yaw - A.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw = A.yaw + d * k;
     blend(this.pose, A.pose, B.pose, k); this.keys.length = 0;
     this.feet[0].p.lerpVectors(A.f0, B.f0, k); this.feet[1].p.lerpVectors(A.f1, B.f1, k);
+    this.gripLoss = A.gripLoss; this.hunch = A.hunch;
+    this.edgeRoll = A.edgeRoll; this.cutAxis = A.cutAxis;
     this.cuts.forEach((mark, i) => { mark.group.visible = i < A.cuts; });
     this.setBloody(A.bloody);
     this.striking = A.striking; this.sword.visible = A.swordVis; const M = this.m;
     if (this.headless !== A.headless) { this.headless = A.headless; M.stump.visible = A.headless; (A.headless ? scene : this.root).add(this.headG); }
-    if (this.swordGone !== A.swordGone) { this.swordGone = A.swordGone; (A.swordGone ? scene : this.root).add(this.sword); }
+    if (this.swordGone !== A.swordGone) { this.swordGone = A.swordGone; (A.swordGone ? scene : this.weaponFrame).add(this.sword); }
     for (let i = 0; i < 2; i++) if (this.armOff[i] !== A.armOff[i]) {
       this.armOff[i] = A.armOff[i]; for (const n of i ? ['uaR', 'faR', 'hdR'] : ['uaL', 'faL', 'hdL']) M[n].visible = !A.armOff[i]; (i ? M.stR : M.stL).visible = A.armOff[i];
     }
@@ -478,12 +645,50 @@ export class Figure {
     this.pieces.push({ g, h: .08, spin: 7, yaw: Math.random() * 6, axis: V(dir.z, 0, -dir.x).normalize(), v: V(dir.x * 2.2 + (Math.random() - .5), 2.8, dir.z * 2.2 + (Math.random() - .5)) });
     return true;
   }
-  /** the sword falls from the hand */
+  // Two endpoints constrain the dropped katana. Contact at the tip pivots
+  // the hilt, and the opposite end can keep falling after the first bounce.
+  fallSword(o, dt) {
+    if (dt <= 0) return;
+    const { a, b, length } = o.rod;
+    const h = dt / Math.max(1, Math.ceil(dt * 120));
+    for (let i = 0; i < Math.ceil(dt * 120); i++) {
+      for (const end of [a,b]) {
+        end.old.copy(end.p);
+        end.v.y -= 9.81 * h;
+        end.p.addScaledVector(end.v, h);
+      }
+      for (let pass = 0; pass < 6; pass++) {
+        const delta = _a.subVectors(b.p, a.p);
+        delta.multiplyScalar(1 - length / Math.max(.001, delta.length()));
+        a.p.addScaledVector(delta, .35); b.p.addScaledVector(delta, -.65);
+        a.p.y = Math.max(.037, a.p.y); b.p.y = Math.max(.018, b.p.y);
+      }
+      for (const end of [a,b]) {
+        const falling = end.v.y;
+        end.v.subVectors(end.p, end.old).divideScalar(h);
+        if (end.p.y <= (end === a ? .037 : .018) + 1e-5) {
+          if (falling < -1.8) puff(end.p, 3, .45);
+          end.v.y = falling < -1 ? -falling * .16 : 0;
+          end.v.x *= Math.exp(-9*h); end.v.z *= Math.exp(-9*h);
+        }
+      }
+    }
+    const axis = _a.subVectors(b.p, a.p).normalize();
+    o.g.position.copy(a.p).addScaledVector(axis, .2 * o.g.scale.y);
+    o.g.quaternion.setFromUnitVectors(UP, axis);
+    o.rest = a.p.y < .038 && b.p.y < .019 && a.v.lengthSq() + b.v.lengthSq() < .001;
+  }
   dropSword() {
-    if (this.swordGone) return; this.swordGone = true; this.striking = false;
+    if (this.swordGone) return;
+    this.swordGone = true; this.striking = false;
     this.root.updateMatrixWorld(true); scene.attach(this.sword);
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-    this.pieces.push({ g: this.sword, h: .03, spin: 3, yaw: this.yaw + 1.2, axis: V(c, 0, -s), v: V(-c * .8, .6, s * .8) });
+    const a = this.sword.localToWorld(V(0,-.2,0));
+    const b = this.sword.localToWorld(V(0,.86*this.bladeLen,0));
+    const end = (p, current, previous) => ({
+      p, old: V(), v: previous ? V().subVectors(current, previous).divideScalar(this.sampleTime).clampLength(0,7) : this.vel.clone()
+    });
+    this.pieces.push({g:this.sword, rod:{length:a.distanceTo(b),
+      a:end(a,this.base,this.lastBase), b:end(b,this.tip,this.lastTip)}});
   }
 }
 
@@ -600,7 +805,7 @@ class Tails {
   update(dt) {
     const h = this.head; h.updateMatrixWorld(true); dt = Math.min(dt, .033);
     for (let r = 0; r < 2; r++) {
-      const pts = this.r[r]; _a.set(r ? -.035 : .035, .03, -.138).applyMatrix4(h.matrixWorld);
+      const pts = this.r[r]; _a.set(r ? -.03 : .03, .036, -.116).applyMatrix4(h.matrixWorld);
       if (!this.init) for (const o of pts) { o.p.copy(_a); o.q.copy(_a); }
       pts[0].p.copy(_a);
       for (let i = 1; i < 6; i++) {
@@ -612,14 +817,22 @@ class Tails {
         const a = pts[i - 1].p, b = pts[i].p; _b.subVectors(b, a); const l = _b.length() || 1e-4; b.copy(a).addScaledVector(_b, .085 / l);
       }
       for (let i = 0; i < 6; i++) {
-        const o = (r * 6 + i) * 6, q = pts[i].p, w = .02 + i * .002;
-        this.pos[o] = q.x; this.pos[o + 1] = q.y + w; this.pos[o + 2] = q.z; this.pos[o + 3] = q.x; this.pos[o + 4] = q.y - w; this.pos[o + 5] = q.z;
+        const o = (r * 6 + i) * 6, q = pts[i].p, w = .016 - i * .001;
+        // Transport the ribbon width along the centreline. A fixed vertical
+        // width collapses to a line when the headband hangs straight down.
+        _b.subVectors(pts[Math.min(5, i + 1)].p, pts[Math.max(0, i - 1)].p).normalize();
+        if (i === 0) _c.set(1, .32, 0).transformDirection(h.matrixWorld);
+        _c.addScaledVector(_b, -_b.dot(_c));
+        if (_c.lengthSq() < 1e-6) _c.set(0, 0, 1).cross(_b);
+        _c.normalize();
+        this.pos[o] = q.x + w * _c.x; this.pos[o + 1] = q.y + w * _c.y; this.pos[o + 2] = q.z + w * _c.z;
+        this.pos[o + 3] = q.x - w * _c.x; this.pos[o + 4] = q.y - w * _c.y; this.pos[o + 5] = q.z - w * _c.z;
       }
     }
     this.init = true; this.t = (this.t || 0) + dt; this.mesh.geometry.attributes.position.needsUpdate = true;
   }
 }
-const _j = { hip: V(), neck: V(), a: V(), b: V(), mid: V(), end: V(), grip: V(), sR: V(), sL: V(),
+const _j = { shaft: V(), hip: V(), neck: V(), a: V(), b: V(), mid: V(), end: V(), grip: V(), sR: V(), sL: V(),
   qC: new THREE.Quaternion(), qH: new THREE.Quaternion(), qHead: new THREE.Quaternion() };
 function seg(mesh, a, b) {
   mesh.position.copy(a); _d.subVectors(b, a); const l = _d.length() || 1e-4;

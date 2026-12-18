@@ -18,8 +18,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 let gradTex;
 function gradient() {
   if (gradTex) return gradTex;
-  const d = new Uint8Array([105, 105, 105, 255, 178, 178, 178, 255, 255, 255, 255, 255]);
-  gradTex = new THREE.DataTexture(d, 3, 1, THREE.RGBAFormat);
+  const d = new Uint8Array([76,88,108,255, 115,129,152,255, 154,164,180,255, 194,198,206,255, 230,231,234,255, 255,255,255,255]);
+  gradTex = new THREE.DataTexture(d, 6, 1, THREE.RGBAFormat);
   gradTex.minFilter = gradTex.magFilter = THREE.NearestFilter; gradTex.needsUpdate = true;
   return gradTex;
 }
@@ -56,20 +56,20 @@ void main(){
   vec2 px=1./uRes; float sc=uRes.y/720.;
   vec2 asp=vec2(uRes.x/uRes.y,1.);
   // the hand wobbles: lines wander a little and swell like a loaded brush
-  vec2 uv=vUv+(vec2(vn(vUv*asp*70.),vn(vUv*asp*70.+31.))-.5)*px*2.2*sc;
-  float w=(.75+1.25*vn(vUv*asp*26.+7.))*sc;
+  vec2 uv=vUv+(vec2(vn(vUv*asp*70.),vn(vUv*asp*70.+31.))-.5)*px*1.1*sc;
+  float w=(.49+.72*vn(vUv*asp*26.+7.))*sc;
   vec2 o=px*w;
   float d0=lin(uv), dA=lin(uv+o), dB=lin(uv-o), dC=lin(uv+vec2(o.x,-o.y)), dD=lin(uv+vec2(-o.x,o.y));
   float lap=abs(dA+dB-2.*d0)+abs(dC+dD-2.*d0);
   float eD=smoothstep(.012+d0*.003,.035+d0*.007,lap/d0);
   // the outer contour is drawn with a heavier hand than the inner lines
-  vec2 o2=o*2.3;
+  vec2 o2=o*1.85;
   float lap2=abs(lin(uv+o2)+lin(uv-o2)-2.*d0)+abs(lin(uv+vec2(o2.x,-o2.y))+lin(uv+vec2(-o2.x,o2.y))-2.*d0);
   eD=max(eD,smoothstep(.06+d0*.012,.14+d0*.02,lap2/d0)*step(d0,26.));
   vec3 nA=texture2D(tNormal,uv+o).xyz, nB=texture2D(tNormal,uv-o).xyz,
        nC=texture2D(tNormal,uv+vec2(o.x,-o.y)).xyz, nD=texture2D(tNormal,uv+vec2(-o.x,o.y)).xyz;
   float eN=smoothstep(.45,.9,length(nA-nB)+length(nC-nD));
-  float edge=max(eD,eN)*(1.-.75*smoothstep(30.,80.,d0));
+  float edge=max(eD,eN)*(1.-.84*smoothstep(9.,37.,d0));
   vec3 col=texture2D(tColor,vUv).rgb;
   // a heavy blow splits the light at the edges of the frame
   vec2 ca=(vUv-.5)*.014*uImpact;
@@ -112,12 +112,12 @@ void main(){
   float hw=smoothstep(.76,.6,lum0)*smoothstep(.26,.4,lum0)*(1.-smoothstep(20.,50.,d0))*notRed;
   float hp=(gl_FragCoord.x+gl_FragCoord.y)/sc;
   float h1=smoothstep(.62,.95,abs(fract(hp/9.+vn(vUv*asp*30.)*.4)-.5)*2.);
-  col*=1.-hw*.15*h1;
+  col*=1.-hw*.085*h1;
   float grain=vn(vUv*uRes/sc*.9)*.6+vn(vUv*asp*9.)*.4;
   vec3 ink=vec3(.085,.07,.065);
   // dry-brush: the line breaks up where the paper tooth shows through
   float dry=smoothstep(.12,.5,grain+edge*.4);
-  col=mix(col,ink,edge*dry*.95);
+  col=mix(col,ink,edge*dry*.81);
   col*=.9+.14*grain;
   // the cut: the world drops to bare ink, paper and blood
   float lum=dot(col,vec3(.3,.59,.11));
@@ -142,13 +142,13 @@ export function init(canvas) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setClearColor(PAPER, 1);
   scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(PAPER, 16, 78);
+  scene.fog = new THREE.Fog(0xd6dce3, 10, 61);
   camera = new THREE.PerspectiveCamera(40, 16 / 9, .35, 140);
   camera.layers.enable(FX);
 
-  const hemi = new THREE.HemisphereLight(0xf2efe8, 0x7c86a0, 1.5); scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xfff4e2, 2.1);
-  key.position.set(-7, 13, 6); key.castShadow = true;
+  const hemi = new THREE.HemisphereLight(0xe2ecff, 0x949ab2, 1.42); scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xffe6c2, 2.35);
+  key.position.set(-9, 10, 5); key.castShadow = true;
   key.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
   const sc = key.shadow.camera; sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 40;
   key.shadow.bias = -.0006; key.shadow.normalBias = .03;
@@ -250,8 +250,97 @@ function mesh(geo, mat, x, y, z, shadow = true) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true;
   scene.add(m); return m;
 }
+// A continuous ridge with overlapping spurs avoids repeated cone silhouettes.
+function ridge(layer, random) {
+  const count = 240, heights = [], parts = [], indices = [];
+  const radius = 39 + 9 * layer;
+  for (let i = 0; i < count; i++) {
+    const a = 2 * Math.PI * i / count;
+    heights.push(6 + layer * 4 + 4 * Math.sin(5 * a + layer) + 2 * Math.sin(13 * a)
+      + Math.sin(27 * a + layer) * 1.35 + random() * 1.35);
+  }
+  for (let j = 0; j <= 7; j++) for (let i = 0; i < count; i++) {
+    const a = i * 2 * Math.PI / count, t = j / 7;
+    const r = radius - (1 - t) * (6 + 4 * Math.sin(a * 11) + random());
+    parts.push(r * Math.sin(a), heights[i] * t - .6, r * Math.cos(a));
+    const k = j * count + i, n = j * count + (i + 1) % count;
+    if (j) indices.push(k - count, k, n, n, n - count, k - count);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(parts, 3));
+  geo.setIndex(indices); geo.computeVertexNormals();
+  mesh(geo, new THREE.MeshLambertMaterial({color: [0x506780,0x6c8098,0x8697a9][layer],
+    side: THREE.DoubleSide, flatShading: true}), 0, 0, 0, false);
+}
+
+// Batch the timber joinery, lantern lattice, stair and distant forest.
+function winterCourt() {
+  const random = mulberry(803), parts = [], wood = 0x433029, beam = 0x80382a;
+  function box(x,y,z,w,h,d,color,rot = 0) {
+    parts.push({g:new THREE.BoxGeometry(w,h,d).rotateZ(rot).translate(x,y,z), color});
+  }
+  for (let i = -4; i <= 4; i++) {
+    const x = i * .98;
+    box(x,2.27,-24.25,.15,3.22,.21,beam);
+    if (i === 4) continue;
+    box(x+.49,2.25,-24.38,.85,2.36,.05,Math.abs(x+.49)<1 ? 0x513831 : 0xe3b47b);
+    for (let j = 1; j <= 3; j++) box(x+j*.245,2.25,-24.29,.035,2.4,.06,wood);
+  }
+  for (let j = 0; j <= 6; j++) box(0,1.06+.39*j,-24.22,8.2,.055,.08,wood);
+  for (let j = 0; j < 5; j++) box(0,.07+j*.137,-22.1-j*.32,4.3,.145,.37,0x868286);
+  for (const side of [-1,1]) {
+    for (let j = 0; j < 16; j++) {
+      const x = side * (j+.5) * .36;
+      box(x,3.78+.008*x*x,-23,.15,.19,2.3,wood);
+      box(x,3.78+.008*x*x,-21.84,.145,.16,.05,0xd8c395);
+    }
+    for (let j = 0; j < 10; j++) {
+      const z = -13.6-j*1.04;
+      box(side*3.8,.5,z,.125,1,.125,beam);
+      box(side*3.8,1,z,.18,.07,.18,0x302928);
+      box(side*3.8,1.06,z,.19,.055,.19,SNOW);
+    }
+    for (const h of [.32,.82]) box(side*3.8,h,-18.25,.12,.095,9.4,beam);
+    box(side*3.8,.89,-18.25,.145,.05,9.4,SNOW);
+  }
+  box(0,3.67,-22.18,11.8,.21,.22,beam);
+  box(0,3.94,-22,12.1,.14,.26,wood);
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI/4 + i*Math.PI/2, x = Math.sin(a)*(RING+1.6), z = Math.cos(a)*(RING+1.6);
+    for (const dx of [-.17,.17]) for (const dz of [-.17,.17]) box(x+dx,1.33,z+dz,.045,.34,.045,wood);
+  }
+  for (let i = 0; i < 100; i++) {
+    const a = random()*6.283, r = 22 + random()*17, h = 6 + random()*9;
+    const x = Math.sin(a)*r, z = Math.cos(a)*r;
+    if (z < 0 && Math.abs(x) < 7) continue;
+    parts.push({g:new THREE.CylinderGeometry(.045,.12+random()*.16,h,6).rotateZ((random()-.5)*.14).translate(x,h/2,z),color:0x403b38});
+    for (let j=0; j<4; j++) {
+      const w = 1.7 - j*.26, y = h*(.55+j*.123);
+      parts.push({g:skirt(random,w,2.8).translate(x,y,z),color:[0x233935,0x354944,0x344645][i%3]});
+    }
+  }
+  for (let i=0;i<58;i++) {
+    const a = random()*6.283, r = RING+2.8+random()*8;
+    const x = Math.sin(a)*r, z = Math.cos(a)*r;
+    if (Math.abs(x)<3 && z<0) continue;
+    parts.push({g:blob(random,1+random()*2,.13+random()*.48,.7+random(),.19).translate(x,0,z),color:SNOW});
+  }
+  mesh(merged(parts),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),0,0,0);
+  for (let i = 0; i < 3; i++) ridge(i, random);
+}
+
 function buildArena() {
-  const ground = mesh(new THREE.CircleGeometry(120, 48), toon(SNOW, { norim: true }), 0, 0, 0, false);
+  const snowMap = canvasTex((ctx,w,h) => {
+    const random = mulberry(172);
+    ctx.fillStyle = '#e8ebf0'; ctx.fillRect(0,0,w,h);
+    for(let i=0;i<11000;i++){
+      const x=random()*w, y=random()*h, r=.25+random()**5*13;
+      ctx.fillStyle = i%3 ? 'rgba(99,123,153,.072)' : 'rgba(255,255,255,.45)';
+      ctx.beginPath(); ctx.ellipse(x,y,r*1.7,r*.54,-.34+random()*.37,0,Math.PI*2);ctx.fill();
+    }
+  },512,512);
+  snowMap.repeat.set(45,45);
+  const ground = mesh(new THREE.CircleGeometry(120, 96), new THREE.MeshLambertMaterial({ map: snowMap }), 0, 0, 0, false);
   buildIce();
   ground.rotation.x = -Math.PI / 2;
 
@@ -273,7 +362,12 @@ function buildArena() {
   }
   mesh(new THREE.BoxGeometry(7.2, .32, .4), red, 0, 4.7, tz);
   mesh(new THREE.BoxGeometry(8.6, .36, .56), red, 0, 5.75, tz);
-  const cap = mesh(new THREE.BoxGeometry(9.3, .2, .8), dark, 0, 6.05, tz);
+  const cap = new THREE.BoxGeometry(9.3,.24,.8,32,1,1);
+  const vertices = cap.attributes.position;
+  for (let i=0; i<vertices.count; i++) vertices.setY(i, vertices.getY(i) + .34 * (vertices.getX(i)/4.65)**4);
+  cap.computeVertexNormals();
+  mesh(cap, dark, 0, 6.05, tz);
+  mesh(cap.clone().scale(.99,1,.95), toon(SNOW), 0, 6.15, tz);
   mesh(new THREE.BoxGeometry(.5, .75, .12), dark, 0, 5.22, tz + .02);
   // shrine hall behind it
   mesh(new THREE.BoxGeometry(11, .7, 7), stone, 0, .35, -27);
@@ -283,17 +377,8 @@ function buildArena() {
   // the sun: one red disc, the only saturated thing until blood is drawn
   const sun = new THREE.Mesh(new THREE.CircleGeometry(15, 48), new THREE.MeshBasicMaterial({ color: 0xc23a2b, fog: false }));
   sun.material.color.multiplyScalar(1.9); sun.position.copy(sunPos); sun.layers.set(FX); scene.add(sun);
-  // ink-wash mountains
+  winterCourt();
   const rnd = mulberry(7);
-  for (let layer = 0; layer < 3; layer++) {
-    const R = 62 + layer * 16, n = 15 + layer * 3;
-    const tone = new THREE.Color(0x56606f).lerp(new THREE.Color(PAPER), .18 + layer * .2);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + rnd() * .3, h = 9 + rnd() * 15 + layer * 5, r = 10 + rnd() * 12;
-      const m = mesh(new THREE.ConeGeometry(r, h, 5 + (i % 3)), flat(tone), Math.sin(a) * R, h / 2 - 1, Math.cos(a) * R, false);
-      m.rotation.y = rnd() * 6; m.receiveShadow = false;
-    }
-  }
   buildTrees(rnd);
   // stone lanterns at the quarters of the ring
   const glow = flat(0xffb347); glow.color.multiplyScalar(2.2);
@@ -311,6 +396,7 @@ function buildArena() {
     const a = rnd() * 6.28, r = RING + 2.5 + rnd() * 5, s = .4 + rnd() * .7;
     const k = mesh(new THREE.DodecahedronGeometry(s, 0), toon(0x6d6f73), Math.sin(a) * r, s * .35, Math.cos(a) * r);
     k.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3); k.scale.y = .7;
+    mesh(blob(rnd, s * .78, s * .21, s * .76, .2), toon(SNOW), k.position.x, s * .93, k.position.z);
   }
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -597,15 +683,33 @@ function blob(rnd, sx, sy, sz, rough = .3) {
   }
   g.computeVertexNormals(); return g;
 }
-/** a ragged skirt of boughs for a cedar: a cone whose hem hangs unevenly */
-function skirt(rnd, r, h) {
-  const g = new THREE.ConeGeometry(r, h, 13, 2, true), p = g.attributes.position, jag = Array.from({ length: 14 }, () => [.72 + rnd() * .5, rnd() * .3]);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = (h / 2 - y) / h; if (t < .2) continue;
-    const j = jag[Math.round((Math.atan2(z, x) / (Math.PI * 2) + .5) * 13) % 13], k = 1 + (j[0] - 1) * t;
-    p.setXYZ(i, x * k, y - j[1] * h * t * t, z * k);
+// Individual fans of needles droop toward the tips. Leave openings
+// between adjacent branches so a cedar reads in silhouette and from below.
+function skirt(rnd, radius, height) {
+  const positions = [], indices = [], count = IS_TOUCH ? 9 : 13;
+  const phase = rnd() * 6.28;
+  for (let j = 0; j < count; j++) {
+    const a = phase + j * Math.PI * 2 / count;
+    const length = radius * (.71 + .4 * rnd());
+    const drop = (.53 + .33 * rnd()) * height;
+    const start = positions.length / 3;
+    for (let row = 0; row < 4; row++) {
+      const t = row / 3, w = [.07, .45, .31, .045][row];
+      for (let col = -1; col <= 1; col++) {
+        const theta = a + col * w + t * .12;
+        const r = length * t * (col ? .86 : 1);
+        const y = .45 * height - drop * Math.sqrt(t) - Math.abs(col) * .12 * height;
+        positions.push(r * Math.sin(theta), y, r * Math.cos(theta));
+        if (row && col > -1) {
+          const i = start + 3 * row + col + 1;
+          indices.push(i-4, i-1, i, i-4, i, i-3);
+        }
+      }
+    }
   }
-  g.computeVertexNormals(); return g;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices); geo.computeVertexNormals(); return geo;
 }
 function blossomGeo() {
   const parts = [];
@@ -614,7 +718,7 @@ function blossomGeo() {
   return merged(parts);
 }
 function buildTrees(rnd) {
-  leafMat = toon(0xffffff, { vertexColors: true });
+  leafMat = toon(0xffffff, { vertexColors: true, side: THREE.DoubleSide });
   // blossoms quiver on their stems, each to its own time
   flowerMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
   flowerMat.onBeforeCompile = sh => { sh.uniforms.uW = windU; sh.vertexShader = 'uniform vec2 uW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float fp = instanceMatrix[3].x * 3.1 + instanceMatrix[3].y * 2.3 + instanceMatrix[3].z * 1.7; float fa = (sin(uW.x * 4.6 + fp) * .22 + sin(uW.x * 9.1 + fp * 1.7) * .08) * (.35 + uW.y * 1.3);\n transformed.xy = mat2(cos(fa), -sin(fa), sin(fa), cos(fa)) * transformed.xy; transformed.z += sin(uW.x * 6.3 + fp) * .25 * (.3 + uW.y);'); };
@@ -646,7 +750,7 @@ function buildTrees(rnd) {
   // cedars: tall, dark and ragged, standing behind
   const sugi = (x, z, s) => {
     const tree = new THREE.Group(); tree.position.set(x, 0, z); scene.add(tree); swayers.push({ g: tree, ph: rnd() * 6, amp: 1 + rnd() * .4 });
-    const parts = [{ g: new THREE.CylinderGeometry(.1 * s, .24 * s, 3 * s, 6), color: BARK, m: T(0, 1.5 * s, 0) }], n = 6;
+    const parts = [{ g: new THREE.CylinderGeometry(.035 * s, .21 * s, 7.5 * s, 8), color: BARK, m: T(0, 3.75 * s, 0) }], n = 6;
     for (let t = 0; t < n; t++) {
       const y = (1.5 + t * 1.02) * s, r = (1.95 - t * .29) * s, h = 1.9 * s, tilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((rnd() - .5) * .16, rnd() * 6, (rnd() - .5) * .16));
       parts.push({ g: skirt(rnd, r, h), color: PINE[t % 3], m: T(0, y + h / 2, 0).multiply(tilt) });
@@ -810,8 +914,10 @@ function buildDressing() {
     banners.push({ m, base: g.attributes.position.array.slice(), ph: rnd() * 6 });
   }
   // shimenawa rope and paper streamers on the torii
-  const rope = mesh(new THREE.CylinderGeometry(.09, .09, 5, 8), toon(0xc9ae74), 0, 4.32, -14.9); rope.rotation.z = Math.PI / 2;
-  for (let i = -2; i <= 2; i++) { const p = mesh(new THREE.BoxGeometry(.22, .5, .02).translate(0, -.25, 0), toon(0xf8f5ee), i * .95, 4.25, -14.86, false); shide.push(p); }
+  const rope = new THREE.CatmullRomCurve3([-2.6,-1.3,0,1.3,2.6].map(x =>
+    new THREE.Vector3(x,4.08+.055*x*x,-14.88)));
+  mesh(new THREE.TubeGeometry(rope,36,.062,8),toon(0xc9ae74),0,0,0);
+  for (let i = -2; i <= 2; i++) { const p = mesh(new THREE.BoxGeometry(.22, .5, .02).translate(0, -.25, 0), toon(0xf8f5ee), i * .95, 4.05 + i*i*.05, -14.86, false); shide.push(p); }
   // low mist banks
   const mt = tex((c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); }, 256, 256);
   for (let i = 0; i < 7; i++) {
