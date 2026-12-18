@@ -13,7 +13,7 @@ export function reset() {
 }
 export function init(canvas) {
   addEventListener('keydown', e => {
-    if (e.target?.matches?.('select,summary,button') && !state.fighting) return;
+    if (e.target?.matches?.('select,summary,button,input') && !state.fighting) return;
     if (e.repeat) return; keys.add(e.code);
     if (e.code === 'ArrowUp' || e.code === 'KeyI') edges.stance = 'high';
     if (e.code === 'ArrowLeft') edges.stance = 'left';

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as G from 'zan/gfx';
 import { Fighter, Duel, AI, MIRROR, T } from 'zan/duel';
-import { Condition } from './contact.js?v=v81';
+import { Condition } from './contact.js?v=v82';
 import * as Input from 'zan/input';
 import { sfx } from 'zan/audio';
 import * as Replay from 'zan/replay';
@@ -68,7 +68,38 @@ Object.keys(modes).forEach((name,i) => {
 });
 $('gear').innerHTML = $('kit').innerHTML;
 $('ring-e3').innerHTML = $('ring-e').innerHTML;
-$('ground').onchange = () => G.setArena($('ground').value);
+function setGround(name) { G.setArena(name); sfx.arena(name); }
+$('ground').onchange = () => setGround($('ground').value);
+for (const name of ['music','combat','voices','environment']) {
+  const label=document.createElement('label');
+  label.textContent=name;
+  const slider=document.createElement('input'), value=document.createElement('output');
+  slider.type='range'; slider.min=0; slider.max=100; slider.value=sfx.mix[name];
+  slider.id='volume-'+name; value.value=slider.value+'%';
+  slider.oninput=()=>{sfx.configure(name,+slider.value); value.value=slider.value+'%';};
+  label.append(value,slider); $('sound').querySelector('.levels').append(label);
+}
+const notes={
+  realistic:'Natural levels with room reflections matched to the ground.',
+  cinematic:'Stronger impacts, a fuller score and a deeper slow-motion effect.',
+  authentic:'Music off. Listen for footsteps, breathing and the movement of steel.'
+};
+$('profile').value=sfx.mix.profile; $('profile-note').textContent=notes[sfx.mix.profile];
+$('profile').onchange=()=>{sfx.configure('profile',$('profile').value);$('profile-note').textContent=notes[sfx.mix.profile];};
+$('headphones').checked=sfx.mix.headphones;
+$('headphones').onchange=()=>sfx.configure('headphones',$('headphones').checked);
+let demo;
+$('listen').onclick=()=>{
+  if(!sfx.boot()) { $('sound-test').textContent='Audio unavailable'; return; }
+  clearTimeout(demo);
+  const cue=i=>{
+    $('sound-test').textContent=['Left','Right','Behind'][i]||'';
+    if(i===3)return;
+    sfx.demo(i); demo=setTimeout(()=>cue(i+1),960);
+  };
+  cue(0);
+};
+$('sound').ontoggle=()=>{if($('sound').open)$('sound').scrollIntoView({block:'nearest'});};
 selectMode('Ladder');
 
 function newEnemy(i, alone) {
@@ -92,7 +123,7 @@ function startDuel(keep = [], blood = 1) {
   if (player) player.fig.dispose();
   const level = game.stage % LADDER.length;
   const ground = campaign() ? grounds[(grounds.indexOf(game.ground) + level) % grounds.length] : game.ground;
-  G.setArena(ground);
+  clearTimeout(demo); $('sound-test').textContent=''; setGround(ground);
   const look = { ...PLAYER.look, blade:equipment[game.gear], kote:game.gear === 'kote' };
   player = new Fighter({ ...PLAYER, look }, true);
   const ais = newEnemy(level);
@@ -139,7 +170,7 @@ function menu() {
   for (const id of ['verdict','prompt','replay','card','hud']) show(id,false);
   $('menu-back').hidden = true; $('status').textContent = ''; $('msg').className = '';
   document.body.classList.remove('minimal','ended','two');
-  G.look.dim = G.look.kill = 0; G.setArena($('ground').value);
+  G.look.dim = G.look.kill = 0; setGround($('ground').value);
   player.fig.dispose(); player = new Fighter(PLAYER,true); newEnemy(4,true);
   poseMenu(); show('menu',true); sfx.music('menu');
 }
@@ -356,7 +387,7 @@ function update(dt, forced) {
   } else if (game.state === 'replay') {
     const figs = duel.all.map(f => f.fig), R = Replay.state(), before = R.t < R.killT;
     const done = Replay.tick(dt, figs) || (game.t > .5 && (inp.intent.attack || inp.confirm));
-    if (before && R.t >= R.killT) { slash(); sfx.kill(); }
+    if (before && R.t >= R.killT) { slash(); sfx.at(duel.over.loser.pos,()=>sfx.kill()); }
     G.look.kill = 0;
     if (done) { Replay.finish(figs); show('replay', false); G.look.kill = 0; verdict(); }
   } else if (game.state === 'verdict') {
@@ -385,7 +416,11 @@ function frame(ts) {
       update(step); G.tick(step, game.time); accumulated -= step;
     }
   }
-  cam(dt); if (game.portrait) game.portrait(); if (player) hud(); G.render(dt);
+  cam(dt);
+  camera.updateMatrixWorld();
+  const replay=game.state==='replay' && Replay.state();
+  sfx.scene(player,camera,duel,game.state,replay && Math.abs(replay.t-replay.killT)<.34);
+  if (game.portrait) game.portrait(); if (player) hud(); G.render(dt);
   requestAnimationFrame(frame);
 }
 // a quiet pair on the menu so the court is not empty

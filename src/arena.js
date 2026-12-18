@@ -133,6 +133,7 @@ export class Arena {
   }
   cut(before,after) {
     if(!before) return;
+    let cut;
     const point=new V(),base=new V(),tip=new V();
     for(const p of this.active.props) {
       const q=p.g.position;
@@ -144,13 +145,14 @@ export class Arena {
           if(point.y<.38 || point.y>p.h+.38 || Math.hypot(q.x-point.x,q.z-point.z)>.091) continue;
           p.force+=after.tip.distanceTo(before.tip)*i/18;
           if(p.force>.084) {
-            p.angle=0; p.g.rotation.order='YXZ';
+            p.angle=0; cut={pos:point.clone(),bamboo:p.plant}; p.g.rotation.order='YXZ';
             p.g.rotation.y=Math.atan2(after.tip.x-before.tip.x,after.tip.z-before.tip.z);
             break;
           }
         }
       }
     }
+    return cut;
   }
   tick(dt,t,gust) {
     this.scene.fog.far=this.range*(1-.18*gust);

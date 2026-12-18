@@ -659,6 +659,9 @@ export class Figure {
       }
     }
 
+    if (!replay && this.fallen && hip.y<.31 && !this.landed) {
+      this.landed=true;this.onFall?.(this.pos);
+    }
     // world-space handles for the rules and the effects
     R.updateMatrixWorld(true);
     for (const mark of this.cuts) mark.point.setFromMatrixPosition(mark.group.matrixWorld);
@@ -773,7 +776,10 @@ export class Figure {
         const falling = end.v.y;
         end.v.subVectors(end.p, end.old).divideScalar(h);
         if (end.p.y <= (end === a ? .037 : .018) + 1e-5) {
-          if (falling < -1.8) puff(end.p, 3, .45);
+          if (falling < -1.8) {
+            puff(end.p,3,.45);
+            if(!o.sounded) {o.sounded=true;this.onDrop?.(end.p,-falling);}
+          }
           end.v.y = falling < -1 ? -falling * .16 : 0;
           end.v.x *= Math.exp(-9*h); end.v.z *= Math.exp(-9*h);
         }

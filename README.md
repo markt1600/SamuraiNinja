@@ -4,6 +4,21 @@ A samurai duelling game in the browser. Ink-and-paper visuals, directional sword
 
 Static site: open `index.html` through any web server (`python3 -m http.server`). No build step. Three.js r164 is vendored in `vendor/`.
 
+## V82 sound
+
+Open **Sound & headphones** on the title screen. Adjust music, combat, voices and
+environment independently. Use **Test direction** to hear left, right and rear
+strikes. Headphone mode uses Web Audio HRTF positioning relative to the player
+and the camera heading. Settings persist when browser storage is available.
+
+Realistic is the default. Cinematic emphasizes impacts and stretches samples further
+during slow motion. Authentic mutes the score, including its reverb. The profiles
+work independently of the game mode.
+
+The 44 existing takes in `audio/` are combined with procedural weather, local
+reflections, material impacts and breathing. Fighters use different pitch and
+breath settings on shared recordings. No remote audio service is required.
+
 ## V81 gameplay
 
 Choose a mode and starting ground on the title screen. Press Esc to return to the menu.

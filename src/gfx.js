@@ -10,7 +10,7 @@ export function traction(p) {
   if (arena.name!=='snow') return 1;
   return Math.hypot(p.x-2.8,p.z+1.5)<1.35 || Math.hypot(p.x+3,p.z-2)<1.6 ? .26 : 1;
 }
-export function cutScenery(before,after) { arena.cut(before,after); }
+export function cutScenery(before,after) { return arena.cut(before,after); }
 
 /* ZAN — ink renderer: toon-lit scene, depth+normal ink outlines, paper grain,
    arena, and every particle / decal effect. */

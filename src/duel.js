@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Figure, POSE } from 'zan/figure';
 import * as G from 'zan/gfx';
-import { sample, contact, injury, Condition } from './contact.js?v=v81';
+import { sample, contact, injury, Condition } from './contact.js?v=v82';
 import { sfx } from 'zan/audio';
 
 export const MIRROR = { high: 'high', left: 'right', right: 'left' };
@@ -24,7 +24,8 @@ export class Fighter {
   constructor(def, isPlayer) {
     this.def = def; this.name = def.name; this.isPlayer = isPlayer;
     this.fig = new Figure(def.look); this.pos = this.fig.pos;
-    this.fig.onStep = sp => sfx.step(sp);
+    this.fig.onStep = sp => sfx.step(sp,this.pos);
+    this.fig.onDrop = sfx.drop; this.fig.onFall = sfx.fall;
     this.reset(0, 0, 0);
   }
   reset(x, z, yaw) {
@@ -48,7 +49,7 @@ export class Fighter {
     this.posture = Math.min(100, this.posture + n); this.lastPosture = duel.time;
     if (this.posture >= 100 && this.state !== 'broken' && this.alive && this.state !== 'kneel') {
       this.set('broken', T.broken); this.atk = null; this.fig.go(['reel', .16], ['broken', .4, 'io']);
-      sfx.breakPosture(); G.burst('ring', this.fig.chest, G.BLOOD, 1, .42, null, 3.6); G.look.impact = .7; G.look.punch = .5; duel.emit('broken', this); return true;
+      sfx.at(this.pos,()=>sfx.breakPosture()); G.burst('ring', this.fig.chest, G.BLOOD, 1, .42, null, 3.6); G.look.impact = .7; G.look.punch = .5; duel.emit('broken', this); return true;
     }
     return false;
   }
@@ -64,7 +65,7 @@ export class Fighter {
     this.riposteUntil = 0; this.buffer = null;
     const path = low ? (dir === 'left' ? 'low' : 'lowRight') : dir;
     this.fig.attack(dir, path, W, thrust);
-    sfx.windup(thrust);
+    sfx.at(this.pos,()=>sfx.windup(thrust));
   }
 
   update(dt, I, foe, duel) {
@@ -88,7 +89,7 @@ export class Fighter {
 
     switch (this.state) {
       case 'idle': {
-        if (I.stance && I.stance !== this.stance) { this.stance = I.stance; this.stanceT = 0; sfx.stance(); }
+        if (I.stance && I.stance !== this.stance) { this.stance = I.stance; this.stanceT = 0; sfx.at(this.pos,()=>sfx.stance()); }
         const want = this.guard ? 'b' + cap(this.stance) : this.stance;
         if (want !== this.poseName) { this.poseName = want; fig.go([want, this.guard ? .09 : .16, 'out']); }
         const sp = this.guard ? 1.3 : 1;
@@ -102,7 +103,7 @@ export class Fighter {
           const l = Math.hypot(mx, mz); this.dodgeSide = Math.abs(mx) > .5;
           this.fwd(_v).multiplyScalar(mz / l); this.left(_w).multiplyScalar(mx / l);
           this.dodgeDir = _v.add(_w).clone(); this.set('dodge', T.dodge); this.dodgeCd = T.dodgeCd + T.dodge; this.poseName = '';
-          fig.go(['dodge', .1, 'out'], [this.stance, .22, 'io']); sfx.dash(); G.puff(this.pos, 6); G.burst('streak', fig.chest, 0x15120f, 2.6, .22, this.dodgeDir, 1.3);
+          fig.go(['dodge', .1, 'out'], [this.stance, .22, 'io']); sfx.at(this.pos,()=>sfx.dash()); G.puff(this.pos, 6); G.burst('streak', fig.chest, 0x15120f, 2.6, .22, this.dodgeDir, 1.3);
         } else if (I.attack || b === 'cut') this.startAttack(false, duel, I.mz < -.35 || I.low);
         else if (I.thrust || b === 'thrust') this.startAttack(true, duel);
         break;
@@ -126,7 +127,7 @@ export class Fighter {
         fig.striking = true;
         if (this.t >= this.dur) {
           if (!this.atk.resolved) {
-            sfx.whoosh(); this.recoverDur = this.atk.thrust ? T.thrustRecover + .08 : T.whiff;
+            if (!this.atk.sounded) sfx.at(this.pos,()=>sfx.whoosh()); this.recoverDur = this.atk.thrust ? T.thrustRecover + .08 : T.whiff;
             this.balance = Math.max(.48,this.balance-(this.def.style==='power' ? .31 : .16));
             const dodged = this.atk.target.state === 'dodge';
             duel.emit(dodged ? 'evade' : 'whiff', dodged ? this.atk.target : this);
@@ -135,7 +136,7 @@ export class Fighter {
         break;
       case 'lodged':
         if (this.t > (I.mz < -.3 ? .13 : this.dur) || dist > 2.3) {
-          this.fwd(this.push).multiplyScalar(-1.3);
+          sfx.pull(fig.tip); this.fwd(this.push).multiplyScalar(-1.3);
           fig.go([this.stance,.28,'out']); this.set('recover', .31); this.poseName = '';
         }
         break;
@@ -155,7 +156,7 @@ export class Fighter {
         break;
       case 'bind':
         if (I.mz > .3) this.drive += dt * this.condition.grip * this.condition.mobility;
-        if (I.dodge) { this.fwd(this.dodgeDir = new THREE.Vector3()).multiplyScalar(-1); this.dodgeSide = false; this.set('dodge', T.dodge); this.dodgeCd = T.dodgeCd; this.poseName = ''; fig.go(['dodge', .1, 'out'], [this.stance, .22, 'io']); sfx.dash(); }
+        if (I.dodge) { this.fwd(this.dodgeDir = new THREE.Vector3()).multiplyScalar(-1); this.dodgeSide = false; this.set('dodge', T.dodge); this.dodgeCd = T.dodgeCd; this.poseName = ''; fig.go(['dodge', .1, 'out'], [this.stance, .22, 'io']); sfx.at(this.pos,()=>sfx.dash()); }
         break;
       case 'execute': {
         const A = this.atk;
@@ -167,7 +168,7 @@ export class Fighter {
             const part = this.chops.shift(), d = part === 'head' ? 'left' : 'high';
             this.atk = { dir: d, thrust: false, exec: true, part }; this.t = 0;
             if (this.bare) { const h = part === 'head' ? 'H' : ''; fig.sword.visible = false; fig.go(['grab' + h, .5, 'io'], ['grab' + h, .22], ['rip' + h, .1, 'in'], ['rip' + h, .35]); }
-            else { fig.go([d + 'C', .5, 'io'], [d + 'C', .2], [d + 'M', .07, 'in'], [d + 'E', .08, 'lin']); sfx.windup(false); }
+            else { fig.go([d + 'C', .5, 'io'], [d + 'C', .2], [d + 'M', .07, 'in'], [d + 'E', .08, 'lin']); sfx.at(this.pos,()=>sfx.windup(false)); }
           }
         } else {
           fig.striking = !this.bare && this.t > .7 && this.t < .98;
@@ -203,6 +204,7 @@ export class Fighter {
       this.dripT = rnd(.35, .65) / Math.min(3, this.condition.external / 10);
       const source = this.condition.wounds.reduce((a, b) => a.external > b.external ? a : b);
       const point = source.point || this.frame?.zones[source.zone]?.center || fig.chest;
+      sfx.drip(point,source.artery);
       if (source.artery) {
         this.dripT = .55 + .15*this.condition.shock;
         G.gush({at:point,dir:this.fwd(new THREE.Vector3()).setY(.23),dur:.15,speed:3.6*this.condition.blood**3,strands:2,width:.019,spread:.21});
@@ -217,7 +219,7 @@ export class Fighter {
   }
   endExec(duel) { this.fig.sword.visible = true; if (duel.over) this.flourish(); else { this.atk = null; this.set('idle'); this.poseName = ''; } }
   flourish() {
-    this.atk = null; this.set('done'); this.fig.go(['flick', .22, 'out'], ['flick', .5], ['sheath', .8, 'io'], ['sheath', .5], ['sheath', 9]); sfx.flick();
+    this.atk = null; this.set('done'); this.fig.go(['flick', .22, 'out'], ['flick', .5], ['sheath', .8, 'io'], ['sheath', .5], ['sheath', 9]); sfx.at(this.pos,()=>sfx.flick());
     // chiburi: the blood is thrown off the blade in one line across the snow
     setTimeout(() => { const f = this.fig; if (f.bloody && f.root.parent) { G.bleed(f.tip, this.left(new THREE.Vector3()).multiplyScalar(-1).setY(-.15), 26, 5, .18); f.setBloody(false); } }, 230);
   }
@@ -304,7 +306,16 @@ export class Duel {
         const strikes = [];
         for (const f of all) {
           if (!f.alive || !f.fig.striking || !f.atk || f.atk.exec || f.atk.resolved) continue;
-          G.cutScenery(f.previous,f.frame);
+          if(f.previous && !f.atk.sounded) {
+            const velocity=_v.subVectors(f.frame.tip,f.previous.tip);
+            const speed=velocity.length()/dt;
+            if(speed>(f.atk.thrust?2.8:7)) {
+              const alignment=f.frame.edge?Math.abs(velocity.normalize().dot(f.frame.edge)):1;
+              sfx.swing(f.frame.tip,speed,alignment,f.atk.thrust); f.atk.sounded=true;
+            }
+          }
+          const cut=G.cutScenery(f.previous,f.frame);
+          if(cut) sfx.wood(cut.pos,cut.bamboo);
           for (const target of this.field ? all : f === a ? foes : [a]) {
             if (target === f) continue;
             if (!target.alive || target.spared || target.state === 'kneel') continue;
@@ -354,7 +365,7 @@ export class Duel {
     G.gush({ at: def.fig.shW[side], dir: out.clone().setY(.2), dur: .2, speed: 5.5, strands: 3, spread: .5, width: .035 });
     G.bleed(def.fig.shW[side], out.setY(.5), 10, 5, .5); G.look.shake = .6; this.hitStop = .09;
     G.burst('streak', def.fig.shW[side], G.BLOOD, 3.4, .3, _w.set(0, -1, 0), 1.4); G.burst('streak', def.fig.shW[side], 0xffffff, 2.6, .16, _w, 1.5);
-    sfx.cut(); sfx.grunt(def.isPlayer); def.fig.go(['hurt', .12, 'out'], ['kneel', .4, 'io']); this.emit('sever', def);
+    sfx.at(def.pos,()=>sfx.cut()); sfx.voice(def,1); def.fig.go(['hurt', .12, 'out'], ['kneel', .4, 'io']); this.emit('sever', def);
   }
 
   tickBind(dt) {
@@ -384,7 +395,7 @@ export class Duel {
     else { kind = 'shove'; post = 20; shove = 7.5; stun = .55; }
     const pose = kind === 'throw' ? 'shove' : kind;
     w.set('recover', .42); w.poseName = ''; w.atk = null; w.fig.go([pose, .1, 'out'], [pose, .12], [w.stance, .2, 'io']);
-    l.push.addScaledVector(away, shove); l.atk = null; G.look.shake = .55; this.hitStop = .07; G.burst('ring', l.fig.chest, 0x15120f, .8, .28, null, 3); G.inkSplash(l.fig.chest, away, 10); sfx.thud(); sfx.grunt(l.isPlayer); G.puff(l.pos, 8);
+    l.push.addScaledVector(away, shove); l.atk = null; G.look.shake = .55; this.hitStop = .07; G.burst('ring', l.fig.chest, 0x15120f, .8, .28, null, 3); G.inkSplash(l.fig.chest, away, 10); sfx.at(l.pos,()=>sfx.thud()); sfx.voice(l,.48); G.puff(l.pos, 8);
     if (!l.addPosture(post, this)) { l.set('stagger', stun); l.poseName = ''; l.fig.go(['reel', .12, 'out'], ['reel', stun - .4], [l.stance, .28, 'io']); }
     this.emit('clinch', w, kind);
   }
@@ -412,7 +423,7 @@ export class Duel {
     const leverage = (att.def.style==='power'?1.22:1) * (.4 + (hit.guardU ?? .55)) / (.4 + (hit.u ?? .55));
     if (hit.part === 'steel' && hit.slide < .89 && def.fig.striking && def.atk && !def.atk.resolved && !this.bind) {
       for (const f of [att, def]) { f.atk = null; f.drive = 0; f.set('bind'); f.poseName = ''; f.fig.go(['bind', .1, 'out']); }
-      G.sparks(mid, 26); sfx.clang(1.25); sfx.scrape(); G.look.shake = .5; this.hitStop = .08;
+      G.sparks(mid, 26); sfx.at(mid,()=>{sfx.clang(1.25);sfx.scrape();}); G.look.shake = .5; this.hitStop = .08;
       G.burst('star', mid, 0xfff3c4, 1.1, .16); G.burst('ring', mid, 0x15120f, .9, .3, null, 3);
       att.addPosture(10, this); def.addPosture(10, this);
       if (att.state === 'bind' && def.state === 'bind') { att.drive = THREE.MathUtils.clamp((leverage-1)*.23,-.22,.22); this.bind = { x: att, y: def, t: 0 }; this.emit('bind'); }
@@ -423,20 +434,19 @@ export class Duel {
       const pn = 'p' + cap(def.stance);
       def.fig.go([pn, .05, 'out'], [pn, .12], ['b' + cap(def.stance), .15, 'io']); def.poseName = 'b' + cap(def.stance);
       def.riposteUntil = this.time + .7;
-      G.sparks(mid, 34); sfx.parry(); G.look.shake = .45; G.look.flash = .22; this.hitStop = .1; G.look.impact = .5; G.look.punch = .45; G.look.invert = .05;
+      G.sparks(mid, 34); sfx.at(mid,()=>sfx.parry()); G.look.shake = .45; G.look.flash = .22; this.hitStop = .1; G.look.impact = .5; G.look.punch = .45; G.look.invert = .05;
       G.burst('star', mid, 0xffffff, 1.2, .18); G.burst('ring', mid, 0x15120f, 1, .34, null, 3.6); G.burst('streak', mid, 0xffe9a8, 2.4, .16, away);
       att.atk = null; att.push.addScaledVector(away, -2.4);
       if (!att.addPosture(40, this)) { att.set('stagger', T.stagger); att.poseName = ''; att.fig.go(['reel', .14, 'out'], ['reel', .4], [att.stance, .36, 'io']); }
       if (def.isPlayer) this.score.parries++; this.emit('parry', def); return;
     }
     if (covered || hit.part === 'steel') {                                                        // block
-      G.sparks(mid, 12); sfx.clang(atk.thrust ? .85 : 1); G.look.shake = .25; this.hitStop = .04;
+      G.sparks(mid, 12); sfx.at(mid,()=>sfx.clang(atk.thrust ? .85 : 1,hit)); G.look.shake = .25; this.hitStop = .04;
       G.burst('star', mid, 0xfff3c4, .7, .12); G.inkSplash(mid, away, 6);
       const impulse = Math.min(1.9, hit.speed * .085 * leverage);
       if (hit.normal) {
         const slide = hit.direction.clone().addScaledVector(hit.normal,-hit.direction.dot(hit.normal)).normalize();
         att.push.addScaledVector(slide,hit.slide*.85).setY(0);
-        if (hit.slide>.6) sfx.scrape();
       }
       def.push.addScaledVector(away, impulse / def.fig.root.scale.x);
       att.push.addScaledVector(away, -impulse / att.fig.root.scale.x);
@@ -467,6 +477,7 @@ export class Duel {
     const wound = injury(hit, atk.thrust, att.fig.bladeLen, def.def.look.kote,
       (.75+.25*att.balance) * (att.def.style==='power' ? 1.18 : 1) * (this.mode==='Realism' ? 1.45 : 1));
     const s = wound.severity;
+    sfx.strike(hit,wound,def.def.look.kote && hit.part.endsWith('forearm'));
     if (s < .025) { sfx.thud(); def.addPosture(3, this); return; }
     def.lastAttacker = att; def.lastWound = wound; def.condition.add(wound); att.fig.setBloody(true, Math.min(1,(att.fig.bloodLoad||0)+.26+s*.72));
     // The edge loses speed as it passes through the target.
@@ -481,7 +492,7 @@ export class Duel {
     G.burst('streak', mid, G.BLOOD, 1 + s * 2, .2, sweep, .8);
     G.look.impact = s * .6; G.look.punch = s * .5; G.look.shake = s * .5;
     this.hitStop = (.018 + s * .055) * (this.mode==='Cinematic'?1.8:1);
-    sfx.cut(); sfx.grunt(def.isPlayer);
+    sfx.voice(def,s);
     const impulse = hit.speed * (atk.thrust ? 1.25 : .72) / 72;
     def.push.addScaledVector(sweep, impulse / def.fig.root.scale.x).setY(0);
     att.push.addScaledVector(sweep, -impulse / att.fig.root.scale.x).setY(0);
@@ -549,7 +560,7 @@ export class Duel {
     const later = (delay,run)=>this.pending.push({at:this.time+delay,run});
     const back = how === 'high' ? -.5 : .5;
     later(1.15,() => G.pool(def.pos.x + Math.sin(def.yaw) * back, def.pos.z + Math.cos(def.yaw) * back, .5));
-    sfx.kill(); if (!exec) att.recoverDur = .7; if (!att.bare) att.fig.setBloody(true); G.look.impact = 1.3; G.look.punch = 1;
+    sfx.at(def.pos,()=>sfx.kill()); if (!exec) att.recoverDur = .7; if (!att.bare) att.fig.setBloody(true); G.look.impact = 1.3; G.look.punch = 1;
     const last = def === this.a || !this.foes.some(f => f.alive && !f.spared);
     G.look.shake = 1; G.look.flash = .5; this.hitStop = .16; this.slow = this.mode==='Cinematic'? 2 : this.mode==='Realism'?0:last ? 1.5 : .5; G.look.invert = .09;
     fig.dropSword();

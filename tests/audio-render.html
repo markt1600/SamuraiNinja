@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">
+<title>Running sound checks</title>
+</head>
+<body>
+<pre id="results"></pre>
+<script type="module">
+import {sfx} from './src/audio.js';
+const results=document.querySelector('#results');
+function check(value,label) {
+  if(!value)throw Error(label);
+  results.textContent+='PASS '+label+'\n';
+}
+try {
+  // Drive the real sound graph without speakers or a user gesture.
+  const context=new OfflineAudioContext(2,48000*3,48000);
+  Object.defineProperty(context,'state',{get:()=> 'running'});
+  window.AudioContext=function(){return context;};
+  Object.assign(sfx.mix,{headphones:false,combat:90,environment:0,voices:80,music:80,profile:'authentic'});
+  sfx.boot();
+  for(let i=0;i<160 && sfx.loaded()<44;i++)await new Promise(r=>setTimeout(r,25));
+  check(sfx.loaded()===44,'44 decoded takes');
+  sfx.victory();
+  const cue=async(time,run)=>{
+    await context.suspend(time);
+    run(); await context.resume();
+  };
+  const cues=[
+    cue(.32,()=>sfx.demo(0)),cue(1.15,()=>sfx.demo(1)),
+    cue(2.05,()=>{
+      sfx.mix.headphones=true;
+      sfx.demo(2);
+      const pos={x:0,y:1,z:0};
+      sfx.voice({pos,name:'Genta'},.7);
+      sfx.strike({point:pos,speed:13,alignment:.94},{severity:.8,fracture:true},false);
+      sfx.swing(pos,12,.8,false);sfx.drop(pos,3);sfx.wood(pos,true);
+      for(const name of ['snow','moon','village','temple','bamboo']) {sfx.arena(name);sfx.step(2,pos);}
+    })
+  ];
+  const buffer=await context.startRendering();
+  await Promise.all(cues);
+  const rms=(ch,start,end)=>{
+    const data=buffer.getChannelData(ch).subarray(start*48000,end*48000);
+    return Math.sqrt(data.reduce((sum,v)=>sum+v*v,0)/data.length);
+  };
+  const levels=[.01,.33,1.16,2.08].map(t=>[rms(0,t,t+.23),rms(1,t,t+.23)]);
+  results.textContent+=JSON.stringify(levels)+'\n';
+  check(levels.flat().every(Number.isFinite),'finite output');
+  check(Math.max(...levels[0])<.00001,'music and ambience mute including reverb');
+  check(levels[1][0]>.001 && levels[1][0]>levels[1][1]*1.5,'left dominant');
+  check(levels[2][1]>.001 && levels[2][1]>levels[2][0]*1.5,'right dominant');
+  check(Math.min(...levels[3])>.001,'headphone mix');
+  document.title='PASS stereo, mute, HRTF, samples';
+} catch(e) {
+  document.title='FAIL '+e.message;results.textContent+=e.stack;
+}
+</script>
+</body></html>

@@ -154,6 +154,15 @@ select{display:block;width:100%;border:0;border-bottom:1px solid #4f4038;border-
 #camp[hidden],#status:empty,.minimal .ring,.minimal #hint,.minimal #koe,.minimal #hud .side,.minimal #status,body:has(#menu.on) #touch,body:has(#verdict.on) #touch{display:none!important}
 #verdict.on select{pointer-events:auto}#verdict:not(.on) *{pointer-events:none}
 @media(max-width:850px),(max-height:550px){#scroll{width:min(500px,74vw);padding:24px 24px 32px;background:#efe8d8e8}#choices button{padding:.55em .4em}#menu{background:transparent}.row{gap:6px}.row button{font-size:13px;padding:.7em}#verdict{overflow:auto;touch-action:pan-y}#verdict.on{pointer-events:auto}}
+#sound[open]{background:#f4ecdbed;padding:16px;border-top:2px solid #95291c}
+#sound .levels{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin:18px 0}
+#sound input{accent-color:#a12b20;cursor:pointer;touch-action:none}
+#sound input[type=range]{display:block;width:100%;margin:9px 0 0}
+#sound output{float:right;color:#342c28;letter-spacing:0;font-variant-numeric:tabular-nums}
+#sound .phones{display:flex;align-items:center;gap:6px;margin:14px 0}
+#sound small{display:block;font:italic 14px/1.38 Georgia,serif;margin-top:9px}
+#sound button{font-size:12px;padding:.85em 1em;border-radius:0}
+#sound #sound-test{color:#7e1913;margin-left:10px;font-size:14px}
 </style>
 </head>
 <body>
@@ -188,7 +197,7 @@ select{display:block;width:100%;border:0;border-bottom:1px solid #4f4038;border-
 
 <div id="menu" class="layer">
   <div id="scroll">
-  <div class="eyebrow">One cut decides &nbsp; / &nbsp; Edition 81</div>
+  <div class="eyebrow">One cut decides &nbsp; / &nbsp; Edition 82</div>
   <h1>ZAN<b>斬</b></h1>
   <div id="choices" aria-label="Game mode"></div>
   <p id="mode-info"></p>
@@ -198,6 +207,13 @@ select{display:block;width:100%;border:0;border-bottom:1px solid #4f4038;border-
     <label id="loadout" hidden>Equipment<select id="kit"><option value="standard">Katana</option><option value="long">Long blade</option><option value="kote">Arm guards</option></select></label>
   </div>
   <button id="m-go">Draw sword</button>
+  <details id="sound"><summary>Sound &amp; headphones</summary>
+    <div class="levels"></div>
+    <label>Sound profile<select id="profile"><option value="realistic">Realistic</option><option value="cinematic">Cinematic</option><option value="authentic">Authentic · no music</option></select></label>
+    <small id="profile-note"></small>
+    <label class="phones"><input id="headphones" type="checkbox">3D headphones</label>
+    <button id="listen" type="button">Test direction</button><span id="sound-test" aria-live="polite"></span>
+  </details>
   <details><summary>Controls &amp; techniques</summary>
   <div class="how desk-only">
     <b>Left click</b><span>cut high · A or D cuts from that side · hold S to cut low</span>
@@ -212,7 +228,7 @@ select{display:block;width:100%;border:0;border-bottom:1px solid #4f4038;border-
     <b>Dodge</b><span>slip away from the blade</span>
   </div>
   <div class="rules">Guard during preparation to feint. Step back to free a caught blade. Q changes target. Press R to reset a drill or Esc to return here.</div>
-  </details><span class="build">V81 &nbsp; / &nbsp; Ink and steel</span></div>
+  </details><span class="build">V82 &nbsp; / &nbsp; Ink and steel</span></div>
   <a class="legacy" href="classic.html">classic version</a>
 </div>
 
@@ -226,11 +242,11 @@ select{display:block;width:100%;border:0;border-bottom:1px solid #4f4038;border-
 
 <script type="importmap">
 { "imports": {
-  "three": "./vendor/three.module.js?v=v81",
-  "zan/arena": "./src/arena.js?v=v81", "zan/gfx": "./src/gfx.js?v=v81", "zan/figure": "./src/figure.js?v=v81", "zan/duel": "./src/duel.js?v=v81",
-  "zan/input": "./src/input.js?v=v81", "zan/replay": "./src/replay.js?v=v81", "zan/audio": "./src/audio.js?v=v81" } }
+  "three": "./vendor/three.module.js?v=v82",
+  "zan/arena": "./src/arena.js?v=v82", "zan/gfx": "./src/gfx.js?v=v82", "zan/figure": "./src/figure.js?v=v82", "zan/duel": "./src/duel.js?v=v82",
+  "zan/input": "./src/input.js?v=v82", "zan/replay": "./src/replay.js?v=v82", "zan/audio": "./src/audio.js?v=v82" } }
 </script>
 <script>if (matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window) document.documentElement.classList.add('touch');</script>
-<script type="module" src="./src/main.js?v=v81"></script>
+<script type="module" src="./src/main.js?v=v82"></script>
 </body>
 </html>
