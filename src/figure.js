@@ -231,6 +231,8 @@ export class Figure {
       part.position.set(x, y, z); part.scale.set(w, h, d); return part;
     };
     const trim = toon(0x312825);
+    this.face = []; this.digits = []; this.locks = []; this.pain = 0;
+    this.swing = this.swingV = this.shock = 0;
     for (const side of [-1, 1]) {
       round(this.chestG, gi, side * .166, .405, 0, .098, .073, .096).rotation.z = -side * .24;
       const lapel = add(new THREE.BoxGeometry(.05, .394, .017), gi, this.chestG);
@@ -243,6 +245,17 @@ export class Figure {
       }
       const hand = side > 0 ? this.m.hdL : this.m.hdR;
       hand.scale.set(.87, 1.09, .94);
+      for(let j=0;j<4;j++) {
+        const digit = round(hand,skin,side*.019,.027-j*.018,.029,.025-j*.001,.0087,.014);
+        this.digits.push({digit,side,j});
+      }
+      if (look.kote) {
+        const fore = side>0 ? this.m.faL : this.m.faR;
+        for(let j=0;j<5;j++) {
+          const plate = add(new THREE.CylinderGeometry(.064-j*.003,.067-j*.003,.122,10),j%2?trim:toon(0x46505a),fore);
+          plate.position.y=.36+j*.13;
+        }
+      }
       round(hand, skin, -side * .026, .009, .024, .021, .032, .016).rotation.z = side * .63;
       for (let n = 0; n < 3; n++) {
         const wrap = add(new THREE.CylinderGeometry(.18, .18, .009, 24), trim, this.chestG);
@@ -268,13 +281,13 @@ export class Figure {
         const eye = round(Hskin, ink, sx * .038, .007, .099, .019, .0045, .006);
         eye.rotation.y = sx * .37;
         const ridge = round(Hskin, brow, sx * .04, .029, .103, .028, .005, .006);
-        ridge.rotation.set(0, sx * .37, sx * .22);
+        this.face.push({eye,ridge,sx}); ridge.rotation.set(0, sx * .37, sx * .22);
         round(Hskin, shade, sx * .013, -.031, .112, .009, .006, .008);
       }
       round(Hskin, skin, 0, -.007, .111, .013, .037, .016).rotation.x = -.31;
       round(Hskin, skin, 0, -.029, .124, .015, .012, .014);
       round(Hskin, shade, 0, -.068, .104, .024, .008, .005);
-      round(Hskin, ink, 0, -.064, .11, .026, .0024, .003);
+      this.mouth = round(Hskin, ink, 0, -.064, .11, .026, .0024, .003);
       if (look.hat === 'bald') {
         round(Hskin, brow, 0, -.108, .078, .041, .026, .022);
         for (const sx of [-1, 1]) round(Hskin, brow, sx * .021, -.052, .104, .026, .008, .009).rotation.z = -sx * .36;
@@ -282,12 +295,17 @@ export class Figure {
     }
     // the head is the signature: each fighter is known first by its outline
     const hairM = toon(look.hair ?? 0x18120f), H = this.headG, hat = look.hat || 'knot';
-    const cap = () => { const h = add(GEO.hair, hairM, H); h.scale.set(.81, 1.04, .94); h.rotation.x = -.28; h.position.z = -.009; };
+    const cap = () => {
+      for (const side of [-1,1]) {
+        const lock = round(H,hairM,side*.092,.014,-.033,.014,.083,.023);
+        this.locks.push(lock);
+      }
+      const h = add(GEO.hair, hairM, H); h.scale.set(.81, 1.04, .94); h.rotation.x = -.28; h.position.z = -.009; };
     if (hat === 'kasa') { const k = add(GEO.kasa, toonTex(0xc7ad72, pat('kasa')), H); k.position.y = .12; }
     else if (hat === 'knot') { cap(); const k = add(GEO.knot, hairM, H); k.position.set(0, .14, -.05); k.rotation.x = -.5; }
     else if (hat === 'long') {                              // loose hair to the shoulder blades, and a high tail
       cap(); const m = add(new THREE.CylinderGeometry(.125, .075, .46, 9), hairM, H); m.position.set(0, -.2, -.075); m.rotation.x = .16; m.scale.z = .6;
-      const t = add(new THREE.CylinderGeometry(.03, .05, .3, 6), hairM, H); t.position.set(0, .2, -.1); t.rotation.x = -.9;
+      const t = add(new THREE.CylinderGeometry(.03, .05, .3, 6), hairM, H); t.position.set(0, .2, -.1); t.rotation.x = -.9; this.tailHair=t;
     } else if (hat === 'jingasa') {                         // a flat lacquered war hat with a gilt rim
       const k = add(new THREE.ConeGeometry(.31, .075, 18), toon(0x14110f), H); k.position.y = .125;
       const r = add(new THREE.TorusGeometry(.305, .014, 5, 20), flat(0xd9a93a), H); r.position.y = .09; r.rotation.x = Math.PI / 2;
@@ -340,7 +358,8 @@ export class Figure {
     const bone = limb ? this.m[limb + side] : key === 'head' ? this.headG :
       key === 'neck' ? this.m.neck : this.chestG;
     const group = new THREE.Group(), at = hit.point.clone();
-    const local = bone.worldToLocal(at);
+    const local = wound.local ? wound.local.clone() : bone.worldToLocal(at);
+    wound.local = local.clone();
     const normal = local.clone();
     if (limb || key === 'neck') {
       normal.y = 0;
@@ -363,7 +382,8 @@ export class Figure {
     group.add(surface); bone.add(group);
     const cut = new THREE.Group(); surface.add(cut);
     const dir = hit.direction.clone().applyQuaternion(surface.getWorldQuaternion(new THREE.Quaternion()).invert());
-    cut.rotation.z = wound.thrust ? -.4 : Math.atan2(dir.y, dir.x);
+    cut.rotation.z = wound.angle ?? (wound.thrust ? -.4 : Math.atan2(dir.y, dir.x));
+    wound.angle = cut.rotation.z;
     const s = wound.severity, wide = !limb && key !== 'head' && key !== 'neck';
     const length = (.038 + s * (wide ? .205 : .105)) * (wound.thrust ? .52 : 1);
     const depth = .007 + .029 * s;
@@ -371,6 +391,17 @@ export class Figure {
       const mesh = new THREE.Mesh(geometry, flat(color));
       parent.add(mesh); return mesh;
     };
+    const stain = add(cut,new THREE.SphereGeometry(1,14,7),0x530f1d);
+    stain.position.z=-.004;
+    if (!['head','neck'].includes(key) && s>.26) {
+      for (let i=0;i<7;i++) {
+        const edge = i%2 ? -1 : 1;
+        const thread = add(cut,new THREE.ConeGeometry(.005,.018+.025*s,3),i%3?0x461a20:0xb7806c);
+        thread.position.set((i-3)*length*.12,edge*depth,.007);
+        thread.rotation.z=i*.61;
+      }
+    }
+    let tissue;
     // Tapered ink silhouette, open dark centre, wet vermilion rim.
     for (const [color, width, height, z] of [[0x630d1b,1.18,1.65,0],[0xcd1828,1,1,.006],[0x330b17,.89,.56,.012]]) {
       const mark = add(cut, new THREE.SphereGeometry(1, 12, 6), color);
@@ -386,7 +417,7 @@ export class Figure {
     // tissue stays attached to the torso and hangs below the incision.
     if (key === 'abdomen' && s > .64 && !wound.thrust && !this.openAbdomen) {
       this.openAbdomen = true;
-      const tissue = new THREE.Group(); surface.add(tissue);
+      tissue = new THREE.Group(); surface.add(tissue);
       tissue.scale.setScalar(.75 + .25 * s);
       for (let i = 0; i < 3; i++) {
         const x = (i - 1) * .047, y = -.082 - (i === 1 ? .06 : .012 * i);
@@ -401,11 +432,14 @@ export class Figure {
         sheen.position.set(0, .004, .018);
       }
     }
-    const mark = { group, point: group.getWorldPosition(V()) };
+    const mark = { group, tissue, stain, length, depth, age:0, point: group.getWorldPosition(V()) };
     this.cuts.push(mark);
     return mark.point;
   }
-  setBloody(on) { this.bloody = on; this.bladeMat.uniforms.uBlood.value = on ? 1 : 0; }
+  setBloody(on, amount=1) {
+    this.bloody = on; this.bloodLoad = on ? amount : 0;
+    this.bladeMat.uniforms.uBlood.value = this.bloodLoad;
+  }
 
   /** queue pose keys: [name|pose, seconds, ease] ...; replaces whatever was playing */
   attack(dir, path, wind, thrust) {
@@ -428,6 +462,37 @@ export class Figure {
     return out.set(this.pos.x + hx * c + hz * s, 0, this.pos.z - hx * s + hz * c);
   }
 
+  impact(hit, power) {
+    const d = hit.direction.clone().applyAxisAngle(UP,-this.yaw);
+    this.pain = power; this.leanS += d.z*power*3.4; this.rollS -= d.x*power*3;
+    this.kickVelocity = d.multiplyScalar(power*1.6);
+    this.hitPart = hit.part;
+  }
+
+  // Spring-driven particles follow the authored fall. The same limb lengths
+  // constrain the released wrists and ankles as during conscious motion.
+  joint(id,goal,parent,length,radius,dt,replay,part) {
+    if (replay) return this.playJoints?.[id] || goal;
+    const joints = this.joints ||= {};
+    if (!joints[id]) {
+      const v = this.kickVelocity?.clone() || V();
+      if (part && !this.hitPart?.includes(part)) v.multiplyScalar(.32);
+      joints[id] = {p:goal.clone(),v};
+    }
+    const {p,v} = joints[id];
+    const h = Math.min(.033,dt);
+    v.addScaledVector(_d.subVectors(goal,p),h*(id==='hip'?64:24));
+    v.y -= 9.81*h; v.multiplyScalar(Math.exp(-h*4.9));
+    p.addScaledVector(v,h);
+    if (parent) {
+      _d.subVectors(p,parent).clampLength(0,length);
+      if(id==='neck') _d.setLength(length);
+      p.copy(parent).add(_d);
+    }
+    if (p.y < radius) { p.y=radius; v.y=Math.abs(v.y)*.13; v.x*=.72; v.z*=.72; }
+    return p;
+  }
+
   update(dt, replay) {
     // pose track
     // Carry overshoot across pose keys so a fast swing never pauses for a frame.
@@ -444,7 +509,7 @@ export class Figure {
     }
     const p = this.pose, R = this.root;
     R.position.copy(this.pos); R.rotation.y = this.yaw;
-    const ex = this.exert || 0; this.breath += dt * (1 + ex * 1.5);                // a pressed fighter breathes hard
+    const ex = this.exert || 0; if (!replay) this.breath += dt * (1 + ex * 1.5);                // a pressed fighter breathes hard
     const br = Math.sin(this.breath * 1.7) * .006 * (1 + ex * 3.5) * (1 - p.limp);
 
     // feet: planted in the world, stepping when the body leaves them behind
@@ -470,6 +535,30 @@ export class Figure {
     // sprung, not eased: the trunk overshoots a stop and settles, as a body does
     const h = Math.min(dt, .033), tl = THREE.MathUtils.clamp(vf * .045, -.11, .15) * live, tr = THREE.MathUtils.clamp(-vl * .055, -.14, .14) * live;
     this.leanS += (95 * (tl - this.leanV) - 9.5 * this.leanS) * h; this.leanV += this.leanS * h; this.rollS += (95 * (tr - this.rollV) - 9.5 * this.rollS) * h; this.rollV += this.rollS * h;
+    if (!replay) {
+      this.pain *= Math.exp(-h*3.2);
+      this.swingV += (24*(wind.x*wind.gust*.25 - vl*.14 - this.swing)-6*this.swingV)*h;
+      this.swing += this.swingV*h;
+      for (const m of this.cuts) m.age += h;
+    }
+    const blink = this.fallen || Math.sin(this.breath*.61)>.997;
+    for (const {eye,ridge,sx} of this.face) {
+      eye.scale.y = blink ? .0008 : .0045*(1-.69*this.pain);
+      ridge.rotation.z = sx*(.22+.35*this.pain+.11*ex);
+    }
+    if (this.mouth) this.mouth.scale.y=.0024+.01*this.pain+.004*ex;
+    for (const {digit,side,j} of this.digits) digit.rotation.y=side*(.7-.33*(this.gripLoss||0)-.07*j);
+    for (const lock of this.locks) lock.rotation.z=this.swing;
+    if (this.tailHair) this.tailHair.rotation.z=-this.swing*1.8;
+    for (const m of this.cuts) {
+      const soak = 1-Math.exp(-.54*m.age);
+      m.stain.scale.set(m.length*(.52+.29*soak),m.depth*(1+1.85*soak),.016);
+      if (m.tissue) {
+        m.tissue.rotation.z=this.swing*.7+this.rollV;
+        m.tissue.rotation.x=Math.max(-.8,Math.min(.8,-this.leanV*2+.1*Math.sin(this.breath)));
+        m.tissue.position.y=-.04*soak;
+      }
+    }
     // the walk shows in the hips: weight goes over the planted foot, shoulders turn against the stride
     const f0 = this.feet[0].p, f1 = this.feet[1].p, shift = (f1.y - f0.y) * .4 * live;
     const stride = ((f1.x - f0.x) * sy + (f1.z - f0.z) * cy - .49) * live, counter = THREE.MathUtils.clamp(stride * .28, -.16, .16);
@@ -481,6 +570,13 @@ export class Figure {
     const neck = _j.neck.set(0, .5, 0).applyQuaternion(qC).add(hip);
     const qHead = _j.qHead.setFromEuler(_e.set(p.lean * (p.limp ? 1 : .35) + p.nod, p.twist * .3, p.roll * .5, 'YXZ'));
 
+    if (this.fallen) {
+      hip.copy(this.joint('hip',hip,null,0,.155,h,replay));
+      neck.copy(this.joint('neck',neck,hip,.5,.175,h,replay));
+      qC.premultiply(_q.setFromUnitVectors(_a.copy(UP).applyQuaternion(qC),_b.subVectors(neck,hip).normalize()));
+      neck.copy(hip).addScaledVector(_a.copy(UP).applyQuaternion(qC),.5);
+      qHead.slerp(qC,.72);
+    }
     const M = this.m;
     this.chestG.position.copy(hip); this.chestG.quaternion.copy(qC);
     for (let i = 0; i < 4; i++) this.pins[i].set(-.2 + i * .1333, .43, -.125).applyQuaternion(qC).add(hip);
@@ -501,6 +597,7 @@ export class Figure {
       const ank = _j.b.set((dx * c + dz * s) / R.scale.x, f.p.y / R.scale.y + .073,
         (-dx * s + dz * c) / R.scale.z);
       if (i && p.kick > 0) ank.lerp(_c.set(-.08, .78, .92), p.kick);
+      if (this.fallen) ank.copy(this.joint('leg'+i,ank,hj,L_TH+L_SH,.083,h,replay,i?'right':'left'));
       twoBone(hj, ank, L_TH, L_SH, _c.set(sgn * .35, .1, 1), _j.mid, _j.end);
       seg(i ? M.thR : M.thL, hj, _j.mid); seg(i ? M.shR : M.shL, _j.mid, _j.end);
       this.legJ[i][0].copy(hj); this.legJ[i][1].copy(_j.mid); this.legJ[i][2].copy(_j.end);
@@ -513,6 +610,7 @@ export class Figure {
     const grip = _j.grip.copy(p.h); grip.y += (hip.y - .9) * .8 + Math.sin(this.breath * 1.7) * .007 * live; grip.z += p.hz * .6; grip.x += sw * .012;
     const weakness = (this.gripLoss || 0) * live;
     grip.y -= weakness * .15;
+    grip.z += Math.sin(this.breath*24)*this.shock*.018*live;
     grip.x += Math.sin(this.breath * 29) * weakness * .013;
     const shR = _j.sR.set(-.2, .42, 0).applyQuaternion(qC).add(hip), shL = _j.sL.set(.2, .42, 0).applyQuaternion(qC).add(hip);
     const shaft = _j.shaft.copy(p.d).multiply(R.scale);
@@ -527,6 +625,7 @@ export class Figure {
         grip.sub(shR).clampLength(0, L_UA + L_FA - .003).add(shR);
       }
     }
+    if (this.fallen) grip.copy(this.joint('right',grip,shR,L_UA+L_FA,.059,h,replay,'right'));
     twoBone(shR, grip, L_UA, L_FA, _c.set(-.6, -.8, -.35).applyQuaternion(qC), _j.mid, _j.end);
     if (!this.swordGone) grip.copy(_j.end);          // the sword never leaves the hand
     seg(M.uaR, shR, _j.mid); seg(M.faR, _j.mid, _j.end); M.hdR.position.copy(_j.end); M.stR.position.copy(shR);
@@ -534,6 +633,7 @@ export class Figure {
     const lh = _j.b.copy(grip).addScaledVector(p.d, -spacing);
     if (p.free > .5) lh.set(-grip.x, grip.y, grip.z);
     if (p.limp > .5) lh.set(.34, .05, shL.z + .2);
+    if (this.fallen) lh.copy(this.joint('left',lh,shL,L_UA+L_FA,.059,h,replay,'left'));
     twoBone(shL, lh, L_UA, L_FA, _c.set(.6, -.8, -.35).applyQuaternion(qC), _j.mid, _j.end);
     seg(M.uaL, shL, _j.mid); seg(M.faL, _j.mid, _j.end); M.hdL.position.copy(_j.end); M.stL.position.copy(shL);
     this.elb[0].copy(_j.mid); this.wri[0].copy(_j.end);
@@ -601,20 +701,26 @@ export class Figure {
 
   /** everything needed to draw this figure again later */
   snapshot() {
-    return { x: this.pos.x, z: this.pos.z, yaw: this.yaw, vx: this.vel.x, vz: this.vel.z, pose: clonePose(this.pose), f0: this.feet[0].p.clone(), f1: this.feet[1].p.clone(),
-      gripLoss: this.gripLoss, hunch: this.hunch, edgeRoll: this.edgeRoll, cutAxis: this.cutAxis, cuts: this.cuts.length, bloody: this.bloody, striking: this.striking, headless: this.headless, armOff: [...this.armOff], swordGone: this.swordGone, swordVis: this.sword.visible,
+    return { joints:this.joints && Object.fromEntries(Object.entries(this.joints).map(([id,j])=>[id,j.p.clone()])),
+      pain:this.pain,swing:this.swing,breath:this.breath,ages:this.cuts.map(m=>m.age),
+      x: this.pos.x, z: this.pos.z, yaw: this.yaw, vx: this.vel.x, vz: this.vel.z, pose: clonePose(this.pose), f0: this.feet[0].p.clone(), f1: this.feet[1].p.clone(),
+      gripLoss: this.gripLoss, hunch: this.hunch, edgeRoll: this.edgeRoll, cutAxis: this.cutAxis, cuts: this.cuts.length, bloody: this.bloody, bloodLoad:this.bloodLoad, striking: this.striking, headless: this.headless, armOff: [...this.armOff], swordGone: this.swordGone, swordVis: this.sword.visible,
       pieces: this.pieces.map(o => ({ p: o.g.position.clone(), q: o.g.quaternion.clone() })) };
   }
   /** pose the figure between two snapshots (replay) */
   restore(A, B, k) {
     this.pos.set(lerp(A.x, B.x, k), 0, lerp(A.z, B.z, k)); this.vel.set(A.vx, 0, A.vz);
     let d = B.yaw - A.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw = A.yaw + d * k;
+    this.fallen=!!A.joints;
+    this.playJoints=A.joints && Object.fromEntries(Object.entries(A.joints).map(([id,p])=>[id,p.clone().lerp(B.joints?.[id]||p,k)]));
+    this.pain=A.pain; this.swing=A.swing; this.breath=A.breath;
+    this.cuts.forEach((m,i)=>m.age=A.ages[i]||0);
     blend(this.pose, A.pose, B.pose, k); this.keys.length = 0;
     this.feet[0].p.lerpVectors(A.f0, B.f0, k); this.feet[1].p.lerpVectors(A.f1, B.f1, k);
     this.gripLoss = A.gripLoss; this.hunch = A.hunch;
     this.edgeRoll = A.edgeRoll; this.cutAxis = A.cutAxis;
     this.cuts.forEach((mark, i) => { mark.group.visible = i < A.cuts; });
-    this.setBloody(A.bloody);
+    this.setBloody(A.bloody,A.bloodLoad);
     this.striking = A.striking; this.sword.visible = A.swordVis; const M = this.m;
     if (this.headless !== A.headless) { this.headless = A.headless; M.stump.visible = A.headless; (A.headless ? scene : this.root).add(this.headG); }
     if (this.swordGone !== A.swordGone) { this.swordGone = A.swordGone; (A.swordGone ? scene : this.weaponFrame).add(this.sword); }

@@ -1,11 +1,11 @@
 {
   "name": "zan-samurai-ninja",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "private": true,
   "description": "Simulation-first sword fighting in a winter forest",
   "scripts": {
     "test": "node tests/duel.cjs && node tests/regression.cjs && node tests/audio.cjs && node tests/character.cjs && node tests/rig-motion.cjs && node tests/combat-motion.cjs",
-    "check": "node --check src/contact.js && node --check src/duel.js && node --check src/figure.js && node --check src/main.js && node --check audio.js && node --check game.js && node --check physics.js && node --check motion.js && node --check combat-motion.js && node --check world.js"
+    "check": "node --check src/arena.js && node --check src/gfx.js && node --check src/input.js && node --check src/contact.js && node --check src/duel.js && node --check src/figure.js && node --check src/main.js && node --check audio.js && node --check game.js && node --check physics.js && node --check motion.js && node --check combat-motion.js && node --check world.js"
   },
   "engines": { "node": ">=18" }
 }

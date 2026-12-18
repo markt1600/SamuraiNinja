@@ -59,11 +59,11 @@ export function contact(before, after, target0, target1, dt, attack, yaw, steel 
   edge.addScaledVector(axis, -edge.dot(axis)).normalize();
   const p = V(), motion = V(), offset = V(), relative = V(), normal = V();
   let first = null;
-  for (let i = attack.thrust ? n : 0; i <= n; i++) {
+  for (let i = attack.thrust && !steel ? n : 0; i <= n; i++) {
     const u = i / n;
     along(p, before, u);
     along(motion, after, u).sub(p);
-    for (let j = 0; j < (steel ? target1.zones.length : target1.bodyCount ?? target1.zones.length); j++) {
+    for (let j = attack.thrust && i < n ? target1.bodyCount : 0; j < (steel ? target1.zones.length : target1.bodyCount ?? target1.zones.length); j++) {
       const z = target1.zones[j], old = target0.zones[j].center;
       offset.subVectors(p, old);
       relative.subVectors(old, z.center).add(motion);
@@ -76,10 +76,15 @@ export function contact(before, after, target0, target1, dt, attack, yaw, steel 
       normal.copy(offset).addScaledVector(relative, t).normalize();
       const closing = -relative.dot(normal) / dt;
       const drive = relative.dot(attack.thrust ? axis : edge) / dt;
-      if (closing < .35 || drive < .6) continue;
+      const metal = z.part === 'steel';
+      if (closing < .35 || (!metal && drive < .6)) continue;
       // A slicing edge still cuts at shallow incidence, but less deeply.
-      const speed = Math.min(18, drive, Math.sqrt(closing * drive) * 1.2);
-      first = { part: z.part, zone: j, t, speed, u, point: p.clone().addScaledVector(motion, t),
+      const transverse = Math.sqrt(Math.max(0,a - relative.dot(axis) ** 2)) / dt;
+      const alignment = clamp(drive / Math.max(.001, attack.thrust ? Math.sqrt(a)/dt : transverse));
+      const speed = metal ? Math.min(18,closing) : Math.min(18, drive, Math.sqrt(closing * drive) * 1.2);
+      first = { part: z.part, zone: j, t, speed, u, alignment,
+        guardU: metal ? (j - target1.bodyCount) / 40 : null,
+        normal: normal.clone(), slide: Math.sqrt(clamp(1 - closing ** 2 * dt ** 2 / a)), point: p.clone().addScaledVector(motion, t),
         direction: relative.clone().normalize() };
     }
   }
@@ -88,27 +93,36 @@ export function contact(before, after, target0, target1, dt, attack, yaw, steel 
 
 // Gameplay tuning in SI units. Effective masses and tissue resistance are
 // approximations, not clinical penetration or survival predictions.
-export function injury(hit, thrust, bladeLength = 1) {
+export function injury(hit, thrust, bladeLength = 1, armor = false, force = 1) {
   const part = hit.part, limb = part.includes(' ');
-  const energy = .5 * (thrust ? 1.25 : .72) * bladeLength * hit.speed ** 2;
+  const energy = .5 * (thrust ? 1.25 : .72) * bladeLength * hit.speed ** 2 *
+    (.4 + .6 * (hit.alignment ?? 1) ** 2) * (armor && part.endsWith('forearm') ? .36 : 1) * force;
   const resistance = { head: 100, neck: 42, chest: 95, abdomen: 85 }[part] || 70;
   const severity = clamp((energy * (thrust ? 1.55 : 1) - 1.5) / resistance);
   // Distinguish blood that reaches the surface from internal bleeding.
   const internal = (part === 'abdomen' || part === 'chest') ? severity * (thrust ? .78 : .43) : 0;
-  const rate = (part === 'neck' ? 105 : part === 'head' ? 32 : limb ? 28 : 55) * severity ** 2;
-  return { part, zone: hit.zone, severity, rate, external: rate * (1 - internal), energy, thrust, label: part + (severity > .65 ? ' · deep wound' : severity < .22 ? ' · graze' : thrust ? ' · puncture' : ' · cut') };
+  const joint = limb && ((hit.zone - 4) % 21);
+  const sever = !thrust && / arm$/.test(part) && joint <= 1 && energy > 94 && hit.alignment > .88;
+  const fracture = !thrust && energy > 62 && /head|shin|arm|chest/.test(part);
+  const tendon = limb && severity > .48 && [4,5,8,9,14,15,19,20].includes(joint);
+  const artery = sever || severity > .66 && /neck|thigh| arm$/.test(part);
+  const kind = sever ? 'severed' : fracture ? 'fracture' : tendon ? 'tendon injury' :
+    artery ? 'arterial bleed' : severity < .22 ? 'graze' : limb ? 'muscle cut' : severity > .65 ? 'deep wound' : thrust ? 'puncture' : 'cut';
+  const rate = (artery ? 158 : part === 'neck' ? 105 : part === 'head' ? 32 : limb ? 28 : 55) * severity ** 2;
+  return { part, zone: hit.zone, severity, rate, external: rate * (1 - internal), energy, thrust, artery, tendon, fracture, sever, kind, label: part + ' · ' + kind };
+
 }
 
 export class Condition {
   constructor(wounds = []) {
     this.wounds = wounds.map(w => ({ ...w }));
-    this.blood = 1;
+    this.blood = 1; this.shock = 0;
     this.refresh();
   }
   refresh() {
     this.head = this.chest = this.abdomen = this.external = this.leftLeg = this.rightLeg = this.arm = this.leg = this.core = this.trauma = this.rate = 0;
     for (const w of this.wounds) {
-      const s = w.severity;
+      const s = w.severity * (w.tendon ? 1.32 : w.fracture ? 1.16 : 1);
       this.rate += w.rate;
       this.external += w.external ?? w.rate;
       if (['head', 'chest', 'abdomen'].includes(w.part)) this[w.part] += s;
@@ -125,6 +139,8 @@ export class Condition {
   add(w) { this.wounds.push(w); this.refresh(); }
   tick(dt, effort = 0) {
     // Small cuts gradually clot. Exertion increases loss from open wounds.
+    const target = clamp(this.trauma * .42 + (1-this.blood)*1.9);
+    this.shock += (target-this.shock) * (1-Math.exp(-dt*1.55));
     let changed = false;
     for (const w of this.wounds) {
       if (!w.rate || w.severity >= .28) continue;
@@ -139,7 +155,7 @@ export class Condition {
   get strength() { return Math.max(.28, 1 - (1 - this.blood) * 1.7 - this.core * .23); }
   get grip() { return this.strength * Math.max(.4, 1 - this.arm * .48); }
   get mobility() { return this.strength * Math.max(.23, 1 - this.leg * .66); }
-  get incapacitated() { return this.blood < .65 || this.trauma >= 1.32 || this.wounds.some(w => w.part === 'right forearm' && w.severity >= .96) || this.arm >= 1.08 || this.leg >= 1.2; }
+  get incapacitated() { return this.wounds.some(w=>w.sever) || this.blood < .65 || this.trauma >= 1.32 || this.wounds.some(w => w.part === 'right forearm' && w.severity >= .96) || this.arm >= 1.08 || this.leg >= 1.2; }
   treated() {
     return [...this.wounds].sort((a, b) => a.severity - b.severity).slice(1)
       .map(w => ({ ...w, rate: 0, external: 0, point: null, severity: w.severity * .65 }));

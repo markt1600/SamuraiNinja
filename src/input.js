@@ -7,8 +7,13 @@ let edges = { attack: false, thrust: false, dodge: false, stance: null, finish: 
 let lastClick = 0, lastTap = 0, mouseGuard = false, touchGuard = false, accX = 0, accY = 0, accT = 0, joy = { x: 0, y: 0 };
 export const state = { locked: false, fighting: false };
 
+export function reset() {
+  keys.clear(); joy = {x:0,y:0}; mouseGuard = touchGuard = false;
+  lastClick = lastTap = -Infinity; edges = {};
+}
 export function init(canvas) {
   addEventListener('keydown', e => {
+    if (e.target?.matches?.('select,summary,button') && !state.fighting) return;
     if (e.repeat) return; keys.add(e.code);
     if (e.code === 'ArrowUp' || e.code === 'KeyI') edges.stance = 'high';
     if (e.code === 'ArrowLeft') edges.stance = 'left';

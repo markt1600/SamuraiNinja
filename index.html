@@ -128,6 +128,32 @@ html:not(.touch) .touch-only{display:none!important}
   font-size:1.2rem;letter-spacing:.2em;text-transform:uppercase;padding:2em}
 @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
 @media (max-height:480px){.how{margin:1.6vh 0 2vh}.rules{display:none}h1 small{margin-top:.7em}}
+
+#menu{background:linear-gradient(90deg,#efe8d8 1%,#efe8d8ef 31%,#efe8d887 49%,transparent 74%);align-items:flex-start;text-align:left;overflow:auto;justify-content:flex-start;touch-action:pan-y}
+#menu.on{pointer-events:auto}#menu:not(.on),#menu:not(.on) *{pointer-events:none}
+#scroll{width:min(540px,53vw);margin:auto 0;padding:5vh 0 6vh 5.4vw;position:relative}
+#scroll h1{font-size:clamp(48px,10vh,100px);padding:0;letter-spacing:.2em;margin:6px 0 2.7vh}
+#scroll h1 b{font-size:.42em;display:inline-block;background:#a11a16;color:var(--paper);padding:.13em .11em;transform:rotate(-6deg);letter-spacing:0;vertical-align:middle}
+.eyebrow,#scroll label,#camp label{letter-spacing:.18em;font-size:11px;text-transform:uppercase;color:#82201b}
+#choices{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #332b2480}
+#choices button{display:flex;align-items:center;gap:.7em;text-align:left;border-bottom:1px solid #332b2440;padding:.72em .4em;background:transparent;color:var(--ink);font-size:clamp(13px,1.9vh,17px);letter-spacing:.065em;text-transform:none;border-radius:0}
+#choices button span{font-size:.66em;color:#923128;letter-spacing:.08em}
+#choices button:hover{background:#fff5}#choices [aria-pressed=true]{background:#241e1b;color:#fff5e2}#choices [aria-pressed=true] span{color:#fa9e80}
+#choices button:last-child{grid-column:1/-1}
+#mode-info{line-height:1.42;min-height:3em;font-style:italic;margin:1.8vh 0;font-size:clamp(14px,1.95vh,17px)}
+.pickers{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:2.2vh}
+.pickers label,#camp label{flex:1;min-width:120px}
+select{display:block;width:100%;border:0;border-bottom:1px solid #4f4038;border-radius:0;background:#fffcf386;padding:.45em;color:var(--ink);font:16px Georgia,serif;margin-top:5px;cursor:pointer}
+#scroll details{margin:1.9vh 0 0}summary{cursor:pointer;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+#scroll .how{margin:12px 0;line-height:1.5;gap:.35em .8em;font-size:13px}
+#m-go{background:#ae211b;width:100%;border-radius:0}#m-go:hover{background:#7e1814}
+#scroll .build{position:static;display:block;margin-top:2.5vh}
+#menu-back{position:fixed;top:12px;left:50%;transform:translateX(-50%);font-size:11px;padding:8px 12px;z-index:6}
+#status{position:fixed;bottom:35px;left:50%;transform:translateX(-50%);background:#eee5d6dc;padding:5px 12px;white-space:nowrap;font-size:13px}
+#camp{margin:0 auto 22px;max-width:92vw;display:flex;gap:18px}
+#camp[hidden],#status:empty,.minimal .ring,.minimal #hint,.minimal #koe,.minimal #hud .side,.minimal #status,body:has(#menu.on) #touch,body:has(#verdict.on) #touch{display:none!important}
+#verdict.on select{pointer-events:auto}#verdict:not(.on) *{pointer-events:none}
+@media(max-width:850px),(max-height:550px){#scroll{width:min(500px,74vw);padding:24px 24px 32px;background:#efe8d8e8}#choices button{padding:.55em .4em}#menu{background:transparent}.row{gap:6px}.row button{font-size:13px;padding:.7em}#verdict{overflow:auto;touch-action:pan-y}#verdict.on{pointer-events:auto}}
 </style>
 </head>
 <body>
@@ -157,11 +183,22 @@ html:not(.touch) .touch-only{display:none!important}
 </div>
 
 <div id="replay" class="layer"><span>Replay</span><em class="desk-only">click to skip</em><em class="touch-only">tap to skip</em></div>
+<div id="ring-e3" class="ring" style="display:none"></div>
 <div id="card" class="layer"><div id="card-seal"></div><div id="card-n"></div><div id="card-name"></div><div id="card-blurb"></div></div>
 
 <div id="menu" class="layer">
-  <div class="kanji">斬</div>
-  <h1>ZAN<small>one cut decides</small></h1>
+  <div id="scroll">
+  <div class="eyebrow">One cut decides &nbsp; / &nbsp; Edition 81</div>
+  <h1>ZAN<b>斬</b></h1>
+  <div id="choices" aria-label="Game mode"></div>
+  <p id="mode-info"></p>
+  <div class="pickers">
+    <label>Ground<select id="ground"><option value="snow">Snow shrine</option><option value="bamboo">Bamboo grove</option><option value="village">Rain village</option><option value="temple">Temple court</option><option value="moon">Moonlit field</option></select></label>
+    <label id="training" hidden>Partner<select id="drill"><option value="still">Stationary</option><option value="guard">Guard practice</option><option value="counter">Parry drill</option><option value="spar">Free sparring</option></select></label>
+    <label id="loadout" hidden>Equipment<select id="kit"><option value="standard">Katana</option><option value="long">Long blade</option><option value="kote">Arm guards</option></select></label>
+  </div>
+  <button id="m-go">Draw sword</button>
+  <details><summary>Controls &amp; techniques</summary>
   <div class="how desk-only">
     <b>Left click</b><span>cut high · A or D cuts from that side · hold S to cut low</span>
     <b>Double click</b><span>thrust — drive the point forward to punish a miss</span>
@@ -174,24 +211,26 @@ html:not(.touch) .touch-only{display:none!important}
     <b>Guard</b><span>hold to block high, or the side you are moving to · press just before impact to parry</span>
     <b>Dodge</b><span>slip away from the blade</span>
   </div>
-  <p class="rules">Step into reach and match your guard to the incoming cut. An injured arm weakens your grip. A wounded leg slows your steps. Blood loss can bring you to your knees, and one well-placed strike can end the duel.</p>
-  <button id="m-go">Draw</button>
-  <span class="build">Build V80</span><a class="legacy" href="classic.html">classic version</a>
+  <div class="rules">Guard during preparation to feint. Step back to free a caught blade. Q changes target. Press R to reset a drill or Esc to return here.</div>
+  </details><span class="build">V81 &nbsp; / &nbsp; Ink and steel</span></div>
+  <a class="legacy" href="classic.html">classic version</a>
 </div>
 
+<button id="menu-back" hidden>Menu</button><div id="status"></div>
 <div id="verdict" class="layer">
   <h2 id="v-title"></h2><div id="v-sub"></div>
-  <div class="row"><button id="v-go"></button><button id="v-retry" class="ghost">Fight him again</button></div>
+  <div id="camp" hidden><label>At camp<select id="rest"><option value="dress">Dress wounds</option><option value="sleep">Rest · 2 coins</option></select></label><label>Next equipment<select id="gear"></select></label></div>
+  <div class="row"><button id="v-menu" class="ghost">Menu</button><button id="v-go"></button><button id="v-retry" class="ghost">Retry duel</button></div>
 </div>
 <div id="rotate">Turn your phone sideways</div>
 
 <script type="importmap">
 { "imports": {
-  "three": "./vendor/three.module.js?v=v80",
-  "zan/gfx": "./src/gfx.js?v=v80", "zan/figure": "./src/figure.js?v=v80", "zan/duel": "./src/duel.js?v=v80",
-  "zan/input": "./src/input.js?v=v80", "zan/replay": "./src/replay.js?v=v80", "zan/audio": "./src/audio.js?v=v80" } }
+  "three": "./vendor/three.module.js?v=v81",
+  "zan/arena": "./src/arena.js?v=v81", "zan/gfx": "./src/gfx.js?v=v81", "zan/figure": "./src/figure.js?v=v81", "zan/duel": "./src/duel.js?v=v81",
+  "zan/input": "./src/input.js?v=v81", "zan/replay": "./src/replay.js?v=v81", "zan/audio": "./src/audio.js?v=v81" } }
 </script>
 <script>if (matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window) document.documentElement.classList.add('touch');</script>
-<script type="module" src="./src/main.js?v=v80"></script>
+<script type="module" src="./src/main.js?v=v81"></script>
 </body>
 </html>

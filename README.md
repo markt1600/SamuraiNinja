@@ -4,6 +4,27 @@ A samurai duelling game in the browser. Ink-and-paper visuals, directional sword
 
 Static site: open `index.html` through any web server (`python3 -m http.server`). No build step. Three.js r164 is vendored in `vendor/`.
 
+## V81 gameplay
+
+Choose a mode and starting ground on the title screen. Press Esc to return to the menu.
+Use WASD to move, left click or J to cut, right click or K to guard, E to thrust and
+Space to dodge. Step back to pull free after a deep strike. In a bind, push forward
+or dodge away. Q or Tab cycles opponents.
+
+- **Ladder** keeps the five original encounters and the mercy choice.
+- **Realism** requires actual blade interception, hides most indicators and carries impairments forward.
+- **Cinematic** emphasizes impact pauses, ink spray and slow motion.
+- **Survival** carries blood loss and active injuries across successive rounds.
+- **Dojo** offers a stationary target, guard practice, a parry drill and free sparring. R resets the drill.
+- **Battlefield** puts four independent fighters in the ring.
+- **Ronin** rotates through five locations. Mercy earns extra reputation, which can influence surrender.
+  Choose a blade or arm guards, dress wounds or spend two coins to recover at camp.
+
+Runs last for the current session. Snow compresses underfoot, and the two reflective ice
+patches reduce traction. Blades can cut marked wood and bamboo around the court.
+The active fall blends spring-driven joints with an animated pose. Injury and blood
+loss are tuned for gameplay. The model uses joint hit zones and attached wound geometry.
+
 ## Sword motion and injuries (V80)
 
 Cuts follow a continuous arc through the chamber, crossing and follow-through.

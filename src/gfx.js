@@ -1,3 +1,17 @@
+import { Arena } from 'zan/arena';
+let arena, floorMesh, winterStart;
+const melt = [];
+export function setArena(name) {
+  arena.set(name); ice.visible = name==='snow';
+  clearGround();
+}
+export function traction(p) {
+  if (arena.name==='village') return .86;
+  if (arena.name!=='snow') return 1;
+  return Math.hypot(p.x-2.8,p.z+1.5)<1.35 || Math.hypot(p.x+3,p.z-2)<1.6 ? .26 : 1;
+}
+export function cutScenery(before,after) { arena.cut(before,after); }
+
 /* ZAN — ink renderer: toon-lit scene, depth+normal ink outlines, paper grain,
    arena, and every particle / decal effect. */
 import * as THREE from 'three';
@@ -45,7 +59,7 @@ export const flat = (color, opt) => new THREE.MeshBasicMaterial(Object.assign({ 
 const POST_FS = `
 precision highp float;
 uniform sampler2D tColor, tDepth, tNormal, tBloom;
-uniform vec2 uSun, uTan; uniform float uRays; uniform mat3 uCam; uniform vec3 uSunDir, uMoon;
+uniform vec2 uSun, uTan; uniform float uRays, uDark; uniform mat3 uCam; uniform vec3 uSunDir, uMoon;
 uniform vec2 uRes; uniform float uNear, uFar, uKill, uFlash, uDim, uTime, uImpact, uInvert;
 varying vec2 vUv;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -103,7 +117,8 @@ void main(){
       S=mix(S,cc,body*(.92-fl*.3)); S=mix(S,vec3(.22,.2,.22),edge*(.42-fl*.2));
     }
     float md=dot(rd,uMoon), disc=smoothstep(.99905,.9993,md), cut=smoothstep(.9990,.99925,dot(rd,normalize(uMoon+vec3(.02,.012,0.))));
-    S=mix(S,vec3(1.,.985,.92),disc*(1.-cut)); S+=vec3(.9,.92,1.)*pow(max(md,0.),260.)*.16;
+    S=mix(S,S*vec3(.13,.21,.37),uDark);
+    S=mix(S,vec3(1.,.985,.92),disc*(1.-cut*(1.-uDark))); S+=vec3(.9,.92,1.)*pow(max(md,0.),260.)*.16;
     col*=S/vec3(.867,.835,.769);
   }
   // hatching: shade is drawn, not filled
@@ -159,8 +174,8 @@ export function init(canvas) {
   postMat = new THREE.ShaderMaterial({
     uniforms: { tColor: { value: null }, tDepth: { value: null }, tNormal: { value: null },
       uRes: { value: new THREE.Vector2() }, uNear: { value: camera.near }, uFar: { value: camera.far },
-      uKill: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 0 }, uTime: { value: 0 }, uImpact: { value: 0 }, uInvert: { value: 0 }, tBloom: { value: null }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uTan: { value: new THREE.Vector2() }, uCam: { value: new THREE.Matrix3() },
-      uSunDir: { value: sunPos.clone().normalize() }, uMoon: { value: new THREE.Vector3(-.62, .5, .6).normalize() } },
+      uKill: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 0 }, uTime: { value: 0 }, uImpact: { value: 0 }, uInvert: { value: 0 }, tBloom: { value: null }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uDark: {value:0}, uTan: { value: new THREE.Vector2() }, uCam: { value: new THREE.Matrix3() },
+      uSunDir: { value: sunPos.clone().normalize() }, uMoon: { value: new THREE.Vector3(.35, .19, -1).normalize() } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: POST_FS, depthTest: false, depthWrite: false });
   postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat); postScene.add(postQuad);
@@ -176,7 +191,11 @@ export function init(canvas) {
   flashL = new THREE.PointLight(0xfff1cf, 0, 9, 2); scene.add(flashL);
   resize();
   addEventListener('resize', resize);
-  buildArena(); buildDressing(); buildNature(); buildTorches(); buildDust(); buildGush(); buildParticles(); buildSnow(); buildBursts();
+  buildArena(); buildDressing(); buildNature(); buildTorches();
+  const winter = scene.children.slice(winterStart).filter(o=>o.visible);
+  buildDust(); buildGush(); buildParticles(); buildSnow(); buildBursts();
+  arena=new Arena(scene,floorMesh,key,hemi,snow,postMat.uniforms.uDark,winter);
+  setArena('snow');
   return { renderer, scene, camera };
 }
 
@@ -218,7 +237,7 @@ export function render(dt) {
     slow = slow * .97 + dt * .03; if ((warm += dt) > 4 && slow > .036 && quality > 0) { quality--; warm = 0; slow = .02; if (quality === 0) { renderer.setPixelRatio(1); resize(); } }
   }
   ice.material.uniforms.uOn.value = quality > 1 ? 1 : 0;
-  if (quality > 1) { ice.visible = false; renderer.setRenderTarget(rtRefl); renderer.render(scene, rcam); ice.visible = true; }
+  if (quality > 1 && ice.visible) { ice.visible = false; renderer.setRenderTarget(rtRefl); renderer.render(scene, rcam); ice.visible = true; }
   ice.material.uniforms.tRefl.value = rtRefl.texture; ice.material.uniforms.uTime.value = clock;
   flashL.intensity *= Math.exp(-dt * 13); if (flashL.intensity < .05) flashL.intensity = 0;
   renderer.setRenderTarget(rtColor); renderer.render(scene, camera);
@@ -339,8 +358,8 @@ function buildArena() {
       ctx.beginPath(); ctx.ellipse(x,y,r*1.7,r*.54,-.34+random()*.37,0,Math.PI*2);ctx.fill();
     }
   },512,512);
-  snowMap.repeat.set(45,45);
-  const ground = mesh(new THREE.CircleGeometry(120, 96), new THREE.MeshLambertMaterial({ map: snowMap }), 0, 0, 0, false);
+  snowMap.repeat.set(12,12);
+  const ground = floorMesh = mesh(new THREE.PlaneGeometry(48,48,400,400), new THREE.MeshLambertMaterial({ map: snowMap }), 0, 0, 0, false);
   buildIce();
   ground.rotation.x = -Math.PI / 2;
 
@@ -353,6 +372,7 @@ function buildArena() {
   scene.add(decal);
   clearGround();
 
+  winterStart=scene.children.length;
   // torii
   const red = toon(0xb3261e), dark = toon(0x2a2422), stone = toon(0x9a9a98);
   const tz = -15;
@@ -403,6 +423,15 @@ function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Ma
 
 const d2p = v => (v + DECAL_M / 2) / DECAL_M * DECAL_PX;
 export function clearGround() {
+  melt.length=0;
+  for (const p of parts) p.life=0;
+  for (const o of [...dusts,...bursts]) {o.life=0; o.m.visible=false;}
+  if (pMesh) tickParticles(0);
+  for (const j of jets) { j.mesh.visible=false; j.busy=false; }
+  gushes.length=0;
+  const v=floorMesh.geometry.attributes.position;
+  for(let i=0;i<v.count;i++) v.setZ(i,0);
+  v.needsUpdate=true; floorMesh.geometry.computeVertexNormals();
   const c = decalCtx, S = DECAL_PX; c.clearRect(0, 0, S, S);
   // ensō: one breath of the brush marks the duelling ground
   const rnd = mulberry(3), R = RING / DECAL_M * S;
@@ -426,6 +455,7 @@ export function splat(x, z, r, vx = 0, vz = 0) {
   decalDirty = true;
 }
 export function pool(x, z, r) {
+  if(arena.name==='snow' && melt.length<48) melt.push({x,z,r,t:0,next:.35});
   const c = decalCtx, k = DECAL_PX / DECAL_M;
   c.fillStyle = 'rgba(176,8,34,.5)';
   for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(d2p(x) + (Math.random() - .5) * r * k, d2p(z) + (Math.random() - .5) * r * k, r * k * (.5 + Math.random() * .5), 0, 6.3); c.fill(); }
@@ -433,7 +463,25 @@ export function pool(x, z, r) {
 }
 export function footprint(x, z, yaw) {
   const c = decalCtx, k = DECAL_PX / DECAL_M;
-  c.fillStyle = 'rgba(96,108,134,.2)';
+  if (arena.name==='snow' && traction({x,z})===1) {
+    const v=floorMesh.geometry.attributes.position;
+    const a=Math.round(200+x/.12), b=Math.round(200+z/.12);
+    for(let j=b-2;j<=b+2;j++) for(let i=a-2;i<=a+2;i++) {
+      const k=j*401+i, dx=v.getX(k)-x,dz=-v.getY(k)-z;
+      const d=Math.hypot((dx*Math.cos(yaw)-dz*Math.sin(yaw))/.126,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/.21);
+      if(d<1) v.setZ(k,Math.min(v.getZ(k),-.024*(1-d*d)));
+    }
+    v.needsUpdate=true;
+    const normals=floorMesh.geometry.attributes.normal;
+    for(let j=b-3;j<=b+3;j++) for(let i=a-3;i<=a+3;i++) {
+      const k=j*401+i;
+      normals.setXYZ(k,(v.getZ(k-1)-v.getZ(k+1))/.24,(v.getZ(k+401)-v.getZ(k-401))/.24,1);
+    }
+    normals.needsUpdate=true;
+    c.fillStyle='rgba(245,244,237,.6)';
+    c.beginPath(); c.ellipse(d2p(x)+.015*k,d2p(z)+.02*k,.08*k,.16*k,-yaw,0,6.3); c.fill();
+  }
+  c.fillStyle = 'rgba(66,72,86,.24)';
   c.beginPath(); c.ellipse(d2p(x), d2p(z), .07 * k, .14 * k, -yaw, 0, 6.3); c.fill();
   decalDirty = true;
 }
@@ -1001,7 +1049,8 @@ float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ha
 float fbm(vec2 p){ return vn(p)*.55+vn(p*2.1+7.)*.3+vn(p*4.3+3.)*.15; }
 void main(){
   vec2 p=vW.xz; float r=length(p);
-  float iceM=smoothstep(.46,.6,fbm(p*.33+2.))*smoothstep(uRing+.6,uRing-1.2,r);
+  float rim=min(length(p-vec2(2.8,-1.5))-1.35,length(p-vec2(-3.,2.))-1.6);
+  float iceM=1.-smoothstep(-.13,.13,rim+.26*(fbm(p*2.)-.5));
   vec2 uv=vP.xy/vP.w+(vec2(vn(p*2.6),vn(p*2.6+9.))-.5)*.014;
   vec3 refl=min(texture2D(tRefl,uv).rgb,vec3(1.6));
   vec3 view=normalize(cameraPosition-vW); float fres=.3+.7*pow(1.-max(view.y,0.),2.2);
@@ -1029,7 +1078,17 @@ function tickWind(dt, t) {
 }
 
 export function tick(dt, t) {
-  clock = t; tickWind(dt, t); tickTorches(dt, t); tickDust(dt); tickGush(dt); tickParticles(dt); tickSnow(dt, t); tickBursts(dt); tickDressing(dt, t); tickNature(dt, t);
+  clock = t; tickWind(dt, t); arena.tick(dt,t,wind.gust);
+  for(const m of melt) {
+    m.t+=dt;
+    if(m.t>m.next && m.t<5) {
+      m.next+=.35;
+      decalCtx.fillStyle='rgba(122,35,44,.046)';
+      decalCtx.beginPath(); decalCtx.arc(d2p(m.x),d2p(m.z),m.r*(1+m.t*.13)*DECAL_PX/DECAL_M,0,6.3);
+      decalCtx.fill(); decalDirty=true;
+    }
+  }
+  if(arena.name==='snow') tickTorches(dt, t); tickDust(dt); tickGush(dt); tickParticles(dt); tickSnow(dt, t); tickBursts(dt); tickDressing(dt, t); tickNature(dt, t);
   if (decalDirty) { decalTex.needsUpdate = true; decalDirty = false; }
 }
 export { scene, camera, renderer };

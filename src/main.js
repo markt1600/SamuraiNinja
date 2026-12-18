@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as G from 'zan/gfx';
 import { Fighter, Duel, AI, MIRROR, T } from 'zan/duel';
-import { Condition } from './contact.js?v=v80';
+import { Condition } from './contact.js?v=v81';
 import * as Input from 'zan/input';
 import { sfx } from 'zan/audio';
 import * as Replay from 'zan/replay';
@@ -10,16 +10,16 @@ import * as Replay from 'zan/replay';
 const $ = id => document.getElementById(id);
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const LADDER = [
-  { name: 'Genta', title: 'the Ox', blurb: 'Strong, slow to think. He cuts from where his blade already sits.',
+  { name: 'Genta', style: 'power', title: 'the Ox', blurb: 'Strong, slow to think. He cuts from where his blade already sits.',
     look: { gi: 0xc28a2a, hakama: 0x4d3524, pattern: 'check', crest: 0x2a1a0c, hat: 'bald', build: [1.3, 1.07], bareArms: true, blade: [1.05, 1.7], obi: 0xe9e2d0, skin: 0xd9b38c }, bare: true,
     ai: { react: .36, block: .34, parry: .02, dodge: 0, aggr: .42, mix: .15, feint: 0, thrust: .08, track: .15, punish: .3 } },
-  { name: 'Oharu', title: 'the Reed', blurb: 'She waits for you to miss. Do not swing at air.',
+  { name: 'Oharu', style: 'counter', title: 'the Reed', blurb: 'She waits for you to miss. Do not swing at air.',
     look: { gi: 0x6f9460, hakama: 0xd9d0b8, hat: 'kasa', pattern: 'wave', crest: 0xe9e4d6, build: [.88, .9], obi: 0x2f4a2c },
     ai: { react: .3, block: .56, parry: .14, dodge: .1, aggr: .26, mix: .4, feint: .04, thrust: .14, track: .45, punish: .85 } },
-  { name: 'Jubei', title: 'the Crow', blurb: 'Half of what he shows you is a lie. Parry the cut, not the shoulder.',
+  { name: 'Jubei', style: 'deceptive', title: 'the Crow', blurb: 'Half of what he shows you is a lie. Parry the cut, not the shoulder.',
     look: { gi: 0x2f55a0, hakama: 0x8e9bb4, pattern: 'stripe', crest: 0xe9e4d6, obi: 0x15120f, hat: 'long', build: [.92, 1.1] },
     ai: { react: .27, block: .55, parry: .12, dodge: .1, aggr: .6, mix: .6, feint: .4, thrust: .18, track: .5, punish: .6 } },
-  { name: 'Kaede', title: 'the Needle', blurb: 'She fights from a long measure and her point comes straight.',
+  { name: 'Kaede', style: 'point', title: 'the Needle', blurb: 'She fights from a long measure and her point comes straight.',
     look: { gi: 0x9c2f58, hakama: 0x1a1418, hat: 'jingasa', pattern: 'dots', crest: 0xe9c46a, obi: 0xe9c46a, tails: 0xe9c46a, blade: [1.28, .8], build: [.95, 1.02] },
     ai: { react: .23, block: .6, parry: .2, dodge: .2, aggr: .62, mix: .7, feint: .18, thrust: .48, track: .6, punish: .8, range: 2.5 } },
   { name: 'Shiro', title: 'the White Death', blurb: 'The master of this shrine does not fight alone. Kuro, his shadow, circles behind you.',
@@ -38,30 +38,120 @@ const camPos = new THREE.Vector3(0, 3, 9), camLook = new THREE.Vector3(0, 1.2, 0
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3(), _l = new THREE.Vector3(), _m = new THREE.Vector3();
 
 /* ---------- flow ---------- */
+const modes = {
+  Ladder: 'Five duels, ending with two opponents. The lightest injury heals between fights.',
+  Realism: 'Minimal displays. Only physical steel contact stops a cut. Serious injuries persist through all five duels.',
+  Cinematic: 'Bolder blood strokes, longer impact pauses and a slow-motion finish across five duels.',
+  Survival: 'Face an endless succession of rivals. Blood loss and open wounds carry into every new round.',
+  Dojo: 'Choose a partner and practise without lasting injuries. Press R for a fresh exchange.',
+  Battlefield: 'Four swordsmen, each fighting for themselves. Q or Tab switches target. Be the last standing.',
+  Ronin: 'Travel through five districts. Earn coins and reputation, change equipment and decide when to rest.'
+};
+const grounds = ['snow','bamboo','village','temple','moon'];
+const equipment = {standard:[1,1], long:[1.19,1.1], kote:[.96,1]};
+const campaign = () => game.mode === 'Ronin';
+const practice = () => game.mode === 'Dojo';
+const survival = () => game.mode === 'Survival';
+const battlefield = () => game.mode === 'Battlefield';
+const lastStage = () => !survival() && (battlefield() || practice() || game.stage === 4);
+function selectMode(name) {
+  game.mode = name;
+  for (const button of $('choices').children) button.setAttribute('aria-pressed',button.dataset.name === name);
+  $('mode-info').textContent = modes[name];
+  $('training').hidden = !practice(); $('loadout').hidden = !campaign();
+  $('m-go').textContent = practice() ? 'Begin training' : campaign() ? 'Begin journey' : 'Draw sword';
+}
+Object.keys(modes).forEach((name,i) => {
+  const b = document.createElement('button');
+  b.dataset.name = name; b.innerHTML = '<span>0' + (i + 1) + '</span>' + name;
+  b.onclick = () => selectMode(name); $('choices').append(b);
+});
+$('gear').innerHTML = $('kit').innerHTML;
+$('ring-e3').innerHTML = $('ring-e').innerHTML;
+$('ground').onchange = () => G.setArena($('ground').value);
+selectMode('Ladder');
+
 function newEnemy(i, alone) {
   foes.forEach(f => f.fig.dispose());
-  const defs = [LADDER[i]]; if (LADDER[i].second && !alone) defs.push(LADDER[i].second);
-  foes = defs.map(d => new Fighter(d, false)); enemy = foes[0]; ai = new AI(defs[0].ai);
-  return defs.map((d, k) => k ? new AI(d.ai) : ai);
+  const defs = battlefield() && !alone ? [LADDER[0], LADDER[2], LADDER[3]] : [LADDER[i]];
+  if (LADDER[i].second && !alone && !survival()) defs.push(LADDER[i].second);
+  foes = defs.map(d => new Fighter(d, false)); enemy = foes[0];
+  const minds = defs.map(d => new AI(d.ai)); ai = minds[0];
+  return minds;
 }
-function startLadder() { game.stage = 0; G.clearGround(); startDuel(); }
-function startDuel(keep = []) {
+function startLadder() {
+  game.stage = 0; game.rep = 0; game.coins = 0;
+  game.gear = campaign() ? $('kit').value : 'standard';
+  game.ground = $('ground').value; game.history = {};
+  Input.reset(); document.activeElement?.blur();
+  startDuel();
+}
+function startDuel(keep = [], blood = 1) {
+  clearMessages();
+  Input.reset(); Input.state.fighting=false;
   if (player) player.fig.dispose();
-  player = new Fighter(PLAYER, true);
-  const ais = newEnemy(game.stage);
-  player.reset(0, 2.3, Math.PI); foes.forEach((f, k) => f.reset(foes.length > 1 ? (k ? 1.7 : -1.7) : 0, -2.3, 0));
-  player.condition = new Condition(keep);
-  duel = new Duel(player, foes, ais, onEvent);
-  game.state = 'intro'; game.t = 0; game.finish = game.mercy = false; game.bowed = false; Replay.reset(); show('replay', false); G.look.kill = 0; G.look.dim = 0; G.clearGround();
-  const d = LADDER[game.stage];
-  $('card-n').textContent = 'Duel ' + ROMAN[game.stage] + ' of ' + ROMAN[LADDER.length - 1]; $('card-seal').textContent = ['一', '二', '三', '四', '五'][game.stage];
-  $('card-name').textContent = d.name + ', ' + d.title + (d.second ? ' — and ' + d.second.name : ''); $('card-blurb').textContent = d.blurb;
+  const level = game.stage % LADDER.length;
+  const ground = campaign() ? grounds[(grounds.indexOf(game.ground) + level) % grounds.length] : game.ground;
+  G.setArena(ground);
+  const look = { ...PLAYER.look, blade:equipment[game.gear], kote:game.gear === 'kote' };
+  player = new Fighter({ ...PLAYER, look }, true);
+  const ais = newEnemy(level);
+  player.reset(0, 2.3, Math.PI);
+  foes.forEach((f,k) => {
+    if (battlefield()) {
+      const a = (k+1)*Math.PI/2;
+      f.reset(3.1*Math.sin(a),3.1*Math.cos(a),a+Math.PI);
+    } else f.reset(foes.length > 1 ? (k ? 1.7 : -1.7) : 0, -2.3, 0);
+  });
+  player.condition = new Condition(keep); player.condition.blood = blood;
+  if (keep.length) {
+    player.fig.update(0);
+    for(const w of player.condition.wounds) if(w.local) {
+      w.point=player.fig.markWound({part:w.part,point:player.pos,direction:new THREE.Vector3(1,0,0)},w);
+    }
+  }
+  game.woundsIn = keep.map(w => ({...w})); game.bloodIn = blood;
+  duel = new Duel(player, foes, ais, onEvent, {mode:game.mode, drill:$('drill').value,
+    ground, history:game.history, reputation:game.rep});
+  game.state = 'intro'; game.t = 0; game.finish = game.mercy = false; game.bowed = false; Replay.reset(); show('replay', false); G.look.kill = 0; G.look.dim = 0;
+  const d = LADDER[level];
+  $('card-n').textContent = game.mode + (practice() || battlefield() ? '' : '   /   ' + (game.stage + 1) + (survival() ? '' : ' of 5'));
+  $('card-seal').textContent = ['一', '二', '三', '四', '五'][level];
+  $('card-name').textContent = battlefield() ? 'Last standing' : practice() ? $('drill').selectedOptions[0].text : d.name + ', ' + d.title + (foes.length > 1 ? ' with Kuro' : '');
+  $('card-blurb').textContent = battlefield() || practice() ? modes[game.mode] : d.blurb;
   show('card', true); show('menu', false); show('verdict', false); show('hud', true); show('prompt', false);
   document.body.classList.remove('ended'); document.body.classList.toggle('two', foes.length > 1);
+  document.body.classList.toggle('minimal', game.mode === 'Realism');
+  $('menu-back').hidden = false; $('camp').hidden = true;
   sfx.music('intro'); sfx.taiko(.7); camSnap = true; hud();
 }
+function clearMessages() {
+  $('slash').classList.remove('go');
+  $('koe').replaceChildren();
+  $('msg').className=''; sayT=0;
+}
+function menu() {
+  if (game.state === 'menu') return;
+  clearMessages();
+  if (document.pointerLockElement) document.exitPointerLock();
+  Input.state.fighting = false; Input.reset(); Replay.reset();
+  game.state = 'menu'; game.t = 0; duel = null; camSnap = true;
+  for (const id of ['verdict','prompt','replay','card','hud']) show(id,false);
+  $('menu-back').hidden = true; $('status').textContent = ''; $('msg').className = '';
+  document.body.classList.remove('minimal','ended','two');
+  G.look.dim = G.look.kill = 0; G.setArena($('ground').value);
+  player.fig.dispose(); player = new Fighter(PLAYER,true); newEnemy(4,true);
+  poseMenu(); show('menu',true); sfx.music('menu');
+}
+$('menu-back').onclick = $('v-menu').onclick = menu;
+addEventListener('keydown', e => {
+  if (e.code === 'Escape') menu();
+  if (e.code === 'KeyR' && practice() && game.state === 'fight') startDuel();
+});
 function onEvent(type, who, extra) {
   const mine = who === player;
+  if (type === 'trapped') say(mine ? 'Blade caught · step back' : 'Blade caught');
+  if (type === 'slip') say(mine ? 'Lost footing' : who.name + ' slips');
   if (SFX[type] && !(type === 'over' && who.mercy)) pop(SFX[type], (type === 'over' ? who.loser : who || player).fig.chest, type === 'over' || type === 'down' ? 'big red' : type === 'wound' || type === 'sever' ? 'red' : type === 'whiff' || type === 'evade' || type === 'block' ? 'small' : '');
   if (type === 'parry') say(mine ? 'Parry' : 'Parried', mine ? 'good' : 'bad');
   else if (type === 'bind') say('Bind — drive forward', '', 1.2);
@@ -72,7 +162,7 @@ function onEvent(type, who, extra) {
   else if (type === 'evade') say(mine ? 'Slipped' : 'Evaded');
   else if (type === 'yield') say(mine ? 'You fall to your knees' : who.name + ' yields', mine ? 'bad' : 'good', 2);
   else if (type === 'over') {
-    game.state = 'end'; game.endT = 0; $('msg').className = ''; sayT = 0; game.won = who.victor === player; show('prompt', false); sfx.music('after');
+    game.state = 'end'; game.endT = 0; $('msg').className = ''; sayT = 0; game.won = who.victor === player && !who.draw; show('prompt', false); sfx.music('after');
     Input.state.fighting = false; if (document.exitPointerLock) document.exitPointerLock();
     document.body.classList.add('ended');
     if (!who.mercy) { const sl = $('slash'); sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); }
@@ -80,23 +170,42 @@ function onEvent(type, who, extra) {
 }
 function slash() { const sl = $('slash'); sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); }
 function verdict() {
-  game.state = 'verdict'; const last = game.stage === LADDER.length - 1, mercy = duel.over.mercy;
-  $('v-title').textContent = game.won ? (last ? 'The shrine is yours' : mercy ? 'Mercy' : 'Victory') : 'Death';
-  $('v-sub').textContent = game.won
-    ? (last ? 'Five duels. No one is left to stand against you.' : mercy ? LADDER[game.stage].name + ' lives, and will remember.' : LADDER[game.stage].name + ' lies in the snow.') +
-      (player.wounds ? ' You carry ' + player.wounds + (player.wounds > 1 ? ' wounds' : ' wound') + ' — the lightest heals and the rest are dressed.' : '')
-    : 'Cut down by ' + duel.over.victor.name + ' in duel ' + ROMAN[game.stage] + '.';
-  $('v-go').textContent = game.won ? (last ? 'Begin again' : 'Next duel') : 'Begin again';
-  $('v-retry').style.display = game.won ? 'none' : '';
+  game.state = 'verdict'; $('menu-back').hidden = true; $('status').textContent = '';
+  const last = lastStage(), {mercy,draw} = duel.over;
+  const next = game.won && !last;
+  $('v-title').textContent = draw ? 'Mutual fall' : practice() ? 'Practice complete' :
+    game.won ? last ? 'Victory' : mercy ? 'Mercy' : 'Duel won' : 'Defeat';
+  let result = draw ? 'Both fighters succumbed to their wounds.' :
+    game.won ? mercy ? 'You spared your opponent.' : 'You held the ground.' : duel.over.victor.name + ' prevailed.';
+  if (campaign() && game.won) {
+    game.coins += mercy ? 1 : 2; game.rep += mercy ? 3 : 1;
+    result += ' Reputation ' + game.rep + ' · ' + game.coins + ' coins.';
+    $('rest').options[1].disabled = game.coins < 2;
+    $('rest').value = 'dress'; $('gear').value = game.gear;
+  }
+  if (survival()) result = 'Rounds survived · ' + (game.stage + Number(game.won)) + '   /   Blood remaining · ' + Math.round(player.condition.blood*100) + '%';
+  if (practice()) result = 'Hits landed · ' + duel.score.hits + '   /   Parries · ' + duel.score.parries;
+  if (next && player.wounds) result += ' Wounds · ' + player.wounds;
+  $('camp').hidden = !campaign() || !next;
+  $('v-sub').textContent = result;
+  $('v-go').textContent = next ? 'Continue' : practice() ? 'Train again' : 'Begin again';
+  $('v-retry').style.display = !game.won && !survival() && !practice() ? '' : 'none';
   show('verdict', true); show('hud', false); if (game.won) sfx.victory(); else sfx.death();
 }
 function proceed(retry) {
   sfx.boot();
   if (game.state === 'menu') return startLadder();
   if (game.state !== 'verdict') return;
-  if (game.won && game.stage < LADDER.length - 1) { game.stage++; startDuel(player.condition.treated()); }
-  else if (!game.won && retry) { startDuel(game.woundsIn); }
-  else startLadder();
+  if (!game.won && retry) return startDuel(game.woundsIn,game.bloodIn);
+  if (!game.won || lastStage()) return startLadder();
+  game.stage++;
+  if (survival()) return startDuel(player.condition.wounds.map(w => ({...w,point:null})), player.condition.blood);
+  if (game.mode === 'Realism') return startDuel(player.condition.wounds.map(w => ({...w,point:null,rate:0,external:0})), Math.min(1,player.condition.blood+.12));
+  if (campaign()) {
+    game.gear = $('gear').value;
+    if ($('rest').value === 'sleep' && game.coins >= 2) { game.coins -= 2; return startDuel(); }
+  }
+  startDuel(player.condition.treated());
 }
 $('m-go').onclick = () => proceed(); $('v-go').onclick = () => proceed(); $('v-retry').onclick = () => proceed(true);
 
@@ -138,6 +247,7 @@ function condition(el, f) {
     if (c.rate - c.external > 12) parts.push('Internal bleeding');
     else if (c.rate > 0) parts.push(c.rate > 20 ? 'Heavy bleeding' : 'Bleeding');
     if (c.blood < .8) parts.push('Fading');
+    else if(c.shock>.5) parts.push('Unsteady');
     if (!parts.length && f.wounds) parts.push('Bandaged');
   }
   const text = parts.join(' · ');
@@ -161,9 +271,17 @@ function hud() {
   $('p-post').style.width = player.posture + '%'; $('e-post').style.width = enemy.posture + '%';
   $('p-post').classList.toggle('hot', player.posture > 70); $('e-post').classList.toggle('hot', enemy.posture > 70);
   condition($('p-pips'), player); condition($('e-pips'), enemy);
-  ring($('ring-p'), player, enemy, false); ring($('ring-e'), foes[0], player, true);
-  if (foes[1]) ring($('ring-e2'), foes[1], player, true); else $('ring-e2').style.display = 'none';
-  $('ring-e').classList.toggle('dim', foes.length > 1 && enemy !== foes[0]); $('ring-e2').classList.toggle('dim', enemy !== foes[1]);
+  ring($('ring-p'), player, enemy, false);
+  ['ring-e','ring-e2','ring-e3'].forEach((id,i) => {
+    const el = $(id);
+    if (!foes[i]) { el.style.display = 'none'; return; }
+    ring(el,foes[i],player,true); el.classList.toggle('dim',foes[i] !== enemy);
+  });
+  const info = $('status');
+  info.textContent = game.state !== 'fight' ? '' : practice() ? 'Hits ' + duel.score.hits + ' · Parries ' + duel.score.parries + ' · R to reset' :
+    battlefield() ? (duel.standing.length + 1) + ' standing · Q to switch' :
+    survival() ? 'Round ' + (game.stage+1) + ' · Blood ' + Math.round(player.condition.blood*100) + '%' :
+    campaign() ? 'Reputation ' + game.rep + ' · ' + game.coins + ' coins' : '';
 }
 
 /* ---------- camera ---------- */
@@ -171,7 +289,7 @@ let camSnap = true, menuA = 0, camFov = 40;
 function cam(dt) {
   let fov = 40;
   if (game.state === 'menu') {
-    menuA += dt * .06; _p.set(Math.sin(menuA) * 10.5, 2.4, Math.cos(menuA) * 10.5 + 1); _l.set(0, 1.5, -3);
+    menuA += dt * .06; _p.set(1.65+Math.sin(menuA)*.48,1.48,Math.max(3.8,7.6/camera.aspect-1.2)); _l.set(.42,.98,-1.2);
   } else {
     _f.subVectors(enemy.pos, player.pos).setY(0); const dist = _f.length() || 1; _f.multiplyScalar(1 / dist);
     _r.set(-_f.z, 0, _f.x);                                   // the player's right hand side
@@ -215,12 +333,14 @@ function update(dt, forced) {
   const inp = Input.read(), intent = forced || inp.intent;
   if (inp.confirm) proceed();
   if (sayT > 0 && (sayT -= dt) <= 0) $('msg').className = '';
-  if (game.state === 'menu') return;
+  if (game.state === 'menu') {
+    player.fig.update(dt); enemy.fig.update(dt); return;
+  }
   if (game.state === 'intro') {
     duel.hold = true; duel.step(dt, IDLE); duel.time = 0; duel.hold = false;
     if (!game.bowed && game.t > .7) { game.bowed = true; for (const f of duel.all) f.fig.go(['rest', .25, 'io'], ['bow', .45, 'io'], ['bow', .3], [f.stance, .55, 'io']); }
     if (game.t > 2.6 || (game.t > .6 && (inp.intent.attack || inp.confirm))) {
-      game.state = 'fight'; show('card', false); Input.state.fighting = true; game.woundsIn = player.condition.wounds.slice(); sfx.bell(); sfx.music('duel');
+      game.state = 'fight'; show('card', false); Input.state.fighting = true; sfx.bell(); sfx.music('duel');
       for (const f of [player, enemy]) { f.poseName = ''; }
     }
   } else if (game.state === 'fight') {
@@ -239,16 +359,19 @@ function update(dt, forced) {
     if (before && R.t >= R.killT) { slash(); sfx.kill(); }
     G.look.kill = 0;
     if (done) { Replay.finish(figs); show('replay', false); G.look.kill = 0; verdict(); }
+  } else if (game.state === 'verdict') {
+    G.look.dim = Math.min(.5, G.look.dim + dt);
   } else {
     duel.step(dt, IDLE); game.endT += dt;
     if (game.state === 'end') Replay.record(duel.time, duel.all.map(f => f.fig));
     G.look.kill = duel.over.mercy || game.state !== 'end' ? 0 : Math.max(0, 1 - game.endT / .16);       // one stark frame on the cut, then the scene as it is
+    if (duel.over.draw) game.won = false;
     if (game.state === 'end' && game.endT > (duel.over.mercy ? 2.4 : 3.4)) {
       const k = duel.over.t;
-      if (!duel.over.mercy && Replay.start((duel.fatalT != null ? Math.min(duel.fatalT - 1, k - 2.5) : k - 3.2), k)) { game.state = 'replay'; game.t = 0; camSnap = true; show('replay', true); }
+      if (!practice() && !duel.over.mercy && Replay.start((duel.fatalT != null ? Math.min(duel.fatalT - 1, k - 2.5) : k - 3.2), k)) { game.state = 'replay'; game.t = 0; camSnap = true; show('replay', true); }
       else verdict();
     }
-    if (game.state === 'verdict') G.look.dim = Math.min(.5, G.look.dim + dt);
+
   }
 
 }
@@ -267,14 +390,16 @@ function frame(ts) {
 }
 // a quiet pair on the menu so the court is not empty
 player = new Fighter(PLAYER, true); newEnemy(4, true);
-player.reset(1.9, -1.2, -Math.PI / 2); enemy.reset(-1.9, -1.2, Math.PI / 2);
+function poseMenu() {
+player.reset(2.45, -1.2, -Math.PI / 2); enemy.reset(.77, -1.2, Math.PI / 2);
 player.fig.snap('left'); enemy.fig.snap('high'); player.fig.update(0); enemy.fig.update(0);
-show('menu', true);
+}
+poseMenu(); show('menu', true);
 // sound may only start on a gesture: the first touch or key brings up the wind and the menu theme
 const wake = () => { if (sfx.boot() && game.state === 'menu') sfx.music('menu'); };
 addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 requestAnimationFrame(frame);
 
 /* test hook: drive the simulation without the render loop */
-window.ZAN = { game, G, T, AI, LADDER, pop, sfx, get player() { return player; }, get enemy() { return enemy; }, get foes() { return foes; }, get duel() { return duel; }, get ai() { return ai; },
+window.ZAN = { menu, selectMode, game, G, T, AI, LADDER, pop, sfx, get player() { return player; }, get enemy() { return enemy; }, get foes() { return foes; }, get duel() { return duel; }, get ai() { return ai; },
   proceed, sim(sec, intent, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) { update(dt, typeof intent === 'function' ? intent() : intent); G.tick(dt, game.time); } } };
